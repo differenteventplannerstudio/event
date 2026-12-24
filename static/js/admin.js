@@ -692,7 +692,7 @@
         el("tr", null, [
           el("td", null, [
             el("strong", { textContent: b.client_name }),
-            b.phone_verified ? el("span", { className: "badge badge-confirmed", style: "margin-left:0.4rem;", textContent: "OTP Verified" }) : null,
+            b.email_verified ? el("span", { className: "badge badge-confirmed", style: "margin-left:0.4rem;", textContent: "Email Verified" }) : null,
             el("div", { style: "font-size:0.78rem;color:var(--ink-muted);", textContent: b.reference_code }),
             el("div", { style: "font-size:0.78rem;color:var(--ink-body);", textContent: contactLine }),
           ]),
