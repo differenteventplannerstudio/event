@@ -1,0 +1,618 @@
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
+from typing import Optional, Tuple
+from urllib.parse import urlparse, parse_qs
+
+from flask import Request
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import config
+from db import DBConn, utc_now_iso
+
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24}$")
+PHONE_RE = re.compile(r"^\+?[0-9\s\-().]{7,20}$")
+OWNER_ID_RE = re.compile(r"^[A-Za-z0-9._\-]{3,48}$")
+YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{11}$")
+VIMEO_ID_RE = re.compile(r"^[0-9]{6,12}$")
+
+TEXT_CONTENT_MARKERS = (b"<svg", b"<script", b"<html", b"<!doctype", b"<?php", b"javascript:")
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def hash_password(password: str) -> str:
+    return generate_password_hash(password, method="pbkdf2:sha256:260000")
+
+
+def verify_password(password_hash: str, password: str) -> bool:
+    if not password_hash or not password:
+        return False
+    return check_password_hash(password_hash, password)
+
+
+def validate_password_strength(password: str) -> Optional[str]:
+    if not password or len(password) < 10:
+        return "Password must be at least 10 characters long."
+    if len(password) > 128:
+        return "Password is too long (max 128 characters)."
+    has_upper = any(c.isupper() for c in password)
+    has_lower = any(c.islower() for c in password)
+    has_digit = any(c.isdigit() for c in password)
+    if not (has_upper and has_lower and has_digit):
+        return "Password must include uppercase, lowercase, and at least one number."
+    return None
+
+
+def get_client_ip(req: Request) -> str:
+    forwarded = req.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+    if forwarded:
+        return forwarded[:64]
+    return (req.remote_addr or "unknown")[:64]
+
+
+def _parse_iso(ts: str) -> datetime:
+    dt = datetime.fromisoformat(ts)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+# ---------------------------------------------------------------------------
+# Database-backed Rate Limiting & Brute-Force Protection
+# ---------------------------------------------------------------------------
+
+def check_rate_limit(db: DBConn, bucket_key: str) -> Tuple[bool, int]:
+    """
+    Returns (allowed, retry_after_seconds).
+    """
+    row = db.fetchone(
+        "SELECT attempt_count, window_start, locked_until FROM rate_limits WHERE bucket_key = ?",
+        (bucket_key,),
+    )
+    if not row:
+        return True, 0
+    now = datetime.now(timezone.utc)
+    locked_until = row.get("locked_until")
+    if locked_until:
+        lock_dt = _parse_iso(locked_until)
+        if lock_dt > now:
+            return False, max(1, int((lock_dt - now).total_seconds()))
+    return True, 0
+
+
+def record_rate_attempt(
+    db: DBConn,
+    bucket_key: str,
+    max_attempts: int,
+    window_minutes: int,
+    lockout_minutes: int,
+) -> Tuple[bool, int, int]:
+    """
+    Increments attempt counter inside window. Locks bucket when limit reached.
+    Returns (is_locked, remaining_attempts, retry_after_seconds).
+    """
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    row = db.fetchone(
+        "SELECT id, attempt_count, window_start, locked_until FROM rate_limits WHERE bucket_key = ?",
+        (bucket_key,),
+    )
+    if not row:
+        count = 1
+        locked_until = (now + timedelta(minutes=lockout_minutes)).isoformat() if count >= max_attempts else None
+        db.execute(
+            """
+            INSERT INTO rate_limits (bucket_key, attempt_count, window_start, locked_until)
+            VALUES (?, ?, ?, ?)
+            """,
+            (bucket_key, count, now_iso, locked_until),
+        )
+        return bool(locked_until), max(0, max_attempts - count), (lockout_minutes * 60 if locked_until else 0)
+
+    win_start = _parse_iso(row["window_start"])
+    if now - win_start > timedelta(minutes=window_minutes):
+        count = 1
+        locked_until = (now + timedelta(minutes=lockout_minutes)).isoformat() if count >= max_attempts else None
+        db.execute(
+            "UPDATE rate_limits SET attempt_count = ?, window_start = ?, locked_until = ? WHERE bucket_key = ?",
+            (count, now_iso, locked_until, bucket_key),
+        )
+        return bool(locked_until), max(0, max_attempts - count), (lockout_minutes * 60 if locked_until else 0)
+
+    count = int(row["attempt_count"]) + 1
+    locked_until = row.get("locked_until")
+    retry_after = 0
+    if count >= max_attempts:
+        lock_dt = now + timedelta(minutes=lockout_minutes)
+        locked_until = lock_dt.isoformat()
+        retry_after = int(lockout_minutes * 60)
+
+    db.execute(
+        "UPDATE rate_limits SET attempt_count = ?, locked_until = ? WHERE bucket_key = ?",
+        (count, locked_until, bucket_key),
+    )
+    return bool(count >= max_attempts), max(0, max_attempts - count), retry_after
+
+
+def reset_rate_limit(db: DBConn, bucket_key: str) -> None:
+    db.execute("DELETE FROM rate_limits WHERE bucket_key = ?", (bucket_key,))
+
+
+# ---------------------------------------------------------------------------
+# Audit Logging
+# ---------------------------------------------------------------------------
+
+def log_audit(db: DBConn, actor: str, action: str, detail: str = "", ip_address: str = "") -> None:
+    db.execute(
+        """
+        INSERT INTO audit_logs (actor, action, detail, ip_address, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (actor[:64], action[:64], detail[:400], ip_address[:64], utc_now_iso()),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Session & CSRF Management (Opaque DB-backed tokens)
+# ---------------------------------------------------------------------------
+
+def create_admin_session(db: DBConn, owner_id: str, ip_address: str, user_agent: str) -> Tuple[str, str]:
+    raw_token = secrets.token_urlsafe(32)
+    csrf_token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(hours=config.SESSION_TTL_HOURS)
+    db.execute(
+        """
+        INSERT INTO admin_sessions (token_hash, owner_id, csrf_token, ip_address, user_agent, created_at, expires_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (hash_token(raw_token), owner_id, csrf_token, ip_address[:64], (user_agent or "")[:240], now.isoformat(), expires.isoformat()),
+    )
+    return raw_token, csrf_token
+
+
+def get_valid_session(db: DBConn, raw_token: str) -> Optional[dict]:
+    if not raw_token or len(raw_token) < 20:
+        return None
+    row = db.fetchone(
+        "SELECT id, owner_id, csrf_token, expires_at FROM admin_sessions WHERE token_hash = ?",
+        (hash_token(raw_token),),
+    )
+    if not row:
+        return None
+    if _parse_iso(row["expires_at"]) <= datetime.now(timezone.utc):
+        db.execute("DELETE FROM admin_sessions WHERE id = ?", (row["id"],))
+        return None
+    return row
+
+
+def delete_session(db: DBConn, raw_token: str) -> None:
+    if not raw_token:
+        return
+    db.execute("DELETE FROM admin_sessions WHERE token_hash = ?", (hash_token(raw_token),))
+
+
+def revoke_all_sessions(db: DBConn, owner_id: str) -> None:
+    db.execute("DELETE FROM admin_sessions WHERE owner_id = ?", (owner_id,))
+
+
+def verify_csrf(session_row: dict, header_token: str) -> bool:
+    expected = session_row.get("csrf_token", "")
+    if not expected or not header_token:
+        return False
+    return hmac.compare_digest(expected, header_token)
+
+
+def is_same_origin(req: Request) -> bool:
+    """Defense-in-depth Origin/Referer check for state-changing requests."""
+    origin = req.headers.get("Origin", "").strip()
+    if not origin:
+        return True
+    parsed_origin = urlparse(origin)
+    host = req.headers.get("X-Forwarded-Host") or req.host
+    if not host:
+        return False
+    return parsed_origin.netloc.lower() == host.split(",")[0].strip().lower()
+
+
+# ---------------------------------------------------------------------------
+# Recovery Codes & Password Reset Tokens
+# ---------------------------------------------------------------------------
+
+def generate_recovery_codes(count: int = 6) -> Tuple[list[str], list[dict]]:
+    """Returns (plaintext_codes_shown_once, hashed_entries_for_db)."""
+    plain_codes = []
+    hashed_entries = []
+    for _ in range(count):
+        part1 = secrets.token_hex(2).upper()
+        part2 = secrets.token_hex(2).upper()
+        code = f"{part1}-{part2}"
+        salt = secrets.token_hex(12)
+        digest = hashlib.sha256(f"{salt}:{code}".encode("utf-8")).hexdigest()
+        plain_codes.append(code)
+        hashed_entries.append({"salt": salt, "hash": digest, "used": False})
+    return plain_codes, hashed_entries
+
+
+def verify_and_consume_recovery_code(db: DBConn, owner_row: dict, candidate: str) -> bool:
+    normalized = (candidate or "").strip().upper()
+    if not normalized:
+        return False
+
+    # Check optional environment-level recovery code first
+    env_code = config.OWNER_RECOVERY_CODE_ENV
+    if env_code and len(env_code) >= 8 and hmac.compare_digest(normalized, env_code.strip().upper()):
+        return True
+
+    try:
+        entries = json.loads(owner_row.get("recovery_codes_json") or "[]")
+    except json.JSONDecodeError:
+        entries = []
+
+    matched_idx = None
+    for idx, entry in enumerate(entries):
+        if entry.get("used"):
+            continue
+        salt = entry.get("salt", "")
+        expected = entry.get("hash", "")
+        digest = hashlib.sha256(f"{salt}:{normalized}".encode("utf-8")).hexdigest()
+        if expected and hmac.compare_digest(digest, expected):
+            matched_idx = idx
+            break
+
+    if matched_idx is None:
+        return False
+
+    entries[matched_idx]["used"] = True
+    entries[matched_idx]["used_at"] = utc_now_iso()
+    db.execute(
+        "UPDATE owner_account SET recovery_codes_json = ?, updated_at = ? WHERE id = ?",
+        (json.dumps(entries), utc_now_iso(), owner_row["id"]),
+    )
+    return True
+
+
+def create_password_reset_token(db: DBConn, owner_id: str) -> str:
+    raw = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(minutes=30)
+    db.execute("DELETE FROM password_reset_tokens WHERE owner_id = ? AND used_at IS NULL", (owner_id,))
+    db.execute(
+        """
+        INSERT INTO password_reset_tokens (token_hash, owner_id, expires_at, created_at)
+        VALUES (?, ?, ?, ?)
+        """,
+        (hash_token(raw), owner_id, expires.isoformat(), now.isoformat()),
+    )
+    return raw
+
+
+def send_reset_email(to_email: str, reset_url: str, brand_name: str) -> bool:
+    """Sends a password reset email through Resend REST API if configured."""
+    if not config.RESEND_API_KEY or not config.RESET_EMAIL_FROM or not to_email:
+        return False
+    payload = {
+        "from": config.RESET_EMAIL_FROM,
+        "to": [to_email],
+        "subject": f"{brand_name} — Owner Password Reset",
+        "text": (
+            f"A password reset was requested for your {brand_name} owner dashboard.\n\n"
+            f"Use this single-use link within 30 minutes:\n{reset_url}\n\n"
+            "If you did not request this reset, you can safely ignore this email."
+        ),
+    }
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {config.RESEND_API_KEY}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Input & URL Validation Helpers
+# ---------------------------------------------------------------------------
+
+def clean_text(value: object, max_len: int = 500) -> str:
+    if value is None:
+        return ""
+    s = str(value).replace("\x00", "").strip()
+    return s[:max_len]
+
+
+def is_safe_url(url: str, allow_relative: bool = True) -> bool:
+    if not url:
+        return True
+    s = url.strip()
+    if any(ch in s for ch in ("\r", "\n", "\x00")):
+        return False
+    if allow_relative and (s.startswith("/static/") or s.startswith("/media/")):
+        return ".." not in s
+    parsed = urlparse(s)
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+
+
+def safe_embed_video_url(raw_url: str) -> Optional[str]:
+    """
+    If URL is a YouTube or Vimeo link, returns a hardened embed URL.
+    Returns None if not an embeddable YouTube/Vimeo link.
+    """
+    if not raw_url:
+        return None
+    parsed = urlparse(raw_url.strip())
+    host = parsed.netloc.lower()
+    if host.startswith("www."):
+        host = host[4:]
+
+    if host in ("youtube.com", "m.youtube.com"):
+        if parsed.path == "/watch":
+            vid = parse_qs(parsed.query).get("v", [""])[0]
+            if YOUTUBE_ID_RE.match(vid):
+                return f"https://www.youtube-nocookie.com/embed/{vid}"
+        elif parsed.path.startswith("/shorts/") or parsed.path.startswith("/embed/"):
+            vid = parsed.path.split("/")[2] if len(parsed.path.split("/")) > 2 else ""
+            if YOUTUBE_ID_RE.match(vid):
+                return f"https://www.youtube-nocookie.com/embed/{vid}"
+    elif host == "youtu.be":
+        vid = parsed.path.strip("/")
+        if YOUTUBE_ID_RE.match(vid):
+            return f"https://www.youtube-nocookie.com/embed/{vid}"
+    elif host in ("vimeo.com", "player.vimeo.com"):
+        parts = [p for p in parsed.path.split("/") if p]
+        vid = parts[-1] if parts else ""
+        if VIMEO_ID_RE.match(vid):
+            return f"https://player.vimeo.com/video/{vid}"
+    return None
+
+
+def normalize_https_url(raw_url: str) -> str:
+    """
+    Normalizes URLs like 'facebook.com/mypage' or 'http://facebook.com/mypage'
+    to 'https://...'. Returns empty string for blank input.
+    Raises ValueError for unsafe schemes (javascript:, data:, etc.).
+    """
+    s = (raw_url or "").strip()
+    if not s:
+        return ""
+    if any(ch in s for ch in ("\r", "\n", "\x00")):
+        raise ValueError("Invalid URL characters.")
+    lower = s.lower()
+    if lower.startswith(("javascript:", "data:", "vbscript:", "file:")):
+        raise ValueError("Unsafe URL scheme is not allowed.")
+    if lower.startswith("http://"):
+        s = "https://" + s[7:]
+    elif not lower.startswith("https://"):
+        s = "https://" + s.lstrip("/")
+    parsed = urlparse(s)
+    if parsed.scheme != "https" or not parsed.netloc or "." not in parsed.netloc:
+        raise ValueError("Please enter a valid web address (e.g. https://facebook.com/yourpage).")
+    return s
+
+
+def normalize_10digit_phone(phone: str) -> str:
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    return digits if len(digits) == 10 else ""
+
+
+def send_sms_otp(phone10: str, code: str, brand_name: str) -> tuple[bool, str]:
+    """
+    Sends a 6-digit OTP via Fast2SMS or Twilio if configured via environment variables.
+    Returns (sent_ok, provider_name).
+    """
+    import os
+    import base64
+    from urllib.parse import urlencode
+
+    msg = f"{brand_name}: Your verification OTP is {code}. Valid for 5 minutes."
+
+    fast2sms_key = os.environ.get("FAST2SMS_API_KEY", "").strip()
+    if fast2sms_key:
+        payload = json.dumps({"route": "q", "message": msg, "numbers": phone10}).encode("utf-8")
+        req = urllib.request.Request(
+            "https://www.fast2sms.com/dev/bulkV2",
+            data=payload,
+            method="POST",
+            headers={"authorization": fast2sms_key, "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return 200 <= resp.status < 300, "fast2sms"
+        except Exception:
+            return False, "fast2sms"
+
+    tw_sid = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
+    tw_tok = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
+    tw_from = os.environ.get("TWILIO_FROM_NUMBER", "").strip()
+    if tw_sid and tw_tok and tw_from:
+        url = f"https://api.twilio.com/2010-04-01/Accounts/{tw_sid}/Messages.json"
+        body = urlencode({"To": f"+91{phone10}", "From": tw_from, "Body": msg}).encode("utf-8")
+        auth = base64.b64encode(f"{tw_sid}:{tw_tok}".encode("utf-8")).decode("ascii")
+        req = urllib.request.Request(
+            url,
+            data=body,
+            method="POST",
+            headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return 200 <= resp.status < 300, "twilio"
+        except Exception:
+            return False, "twilio"
+
+    return False, "unconfigured"
+
+
+def validate_booking_payload(data: dict) -> Tuple[Optional[dict], dict]:
+    """
+    Strict server-side validation for client booking requests.
+    Requires name, (valid 10-digit phone OR email containing '@'), event_type,
+    real calendar YYYY-MM-DD event_date, venue. Notes capped at 800 chars.
+    """
+    errors: dict[str, str] = {}
+    name = clean_text(data.get("name"), 120)
+    email = clean_text(data.get("email"), 160).lower()
+    phone = clean_text(data.get("phone"), 32)
+    city = clean_text(data.get("city"), 100)
+    event_type = clean_text(data.get("event_type"), 120)
+    event_date = clean_text(data.get("event_date"), 20)
+    extra_dates = clean_text(data.get("extra_dates"), 200)
+    venue = clean_text(data.get("venue"), 200)
+    budget = clean_text(data.get("budget"), 100)
+    notes = clean_text(data.get("notes"), 800)
+
+    if len(name) < 2:
+        errors["name"] = "Please enter your full name (at least 2 characters)."
+
+    phone_digits = "".join(ch for ch in phone if ch.isdigit())
+    # Allow 10-digit Indian/local phone number (also tolerate leading country code 91 + 10 digits)
+    valid_phone = len(phone_digits) == 10 or (len(phone_digits) == 12 and phone_digits.startswith("91"))
+    valid_email = bool(email and "@" in email and EMAIL_RE.match(email))
+
+    if not valid_phone and not valid_email:
+        msg = "Please provide a valid email address (with @) or a 10-digit phone number."
+        errors["email"] = msg
+        errors["phone"] = msg
+    else:
+        if email and not valid_email:
+            errors["email"] = "Please enter a valid email address containing @."
+        if phone and not valid_phone:
+            errors["phone"] = "Please enter a valid 10-digit phone number."
+
+    if len(event_type) < 2:
+        errors["event_type"] = "Please select an event type."
+
+    if not event_date or not re.match(r"^\d{4}-\d{2}-\d{2}$", event_date):
+        errors["event_date"] = "Please enter a valid date in YYYY-MM-DD format."
+    else:
+        try:
+            parsed_date = date.fromisoformat(event_date)
+            if parsed_date < date.today():
+                errors["event_date"] = "Event date cannot be in the past."
+            elif parsed_date > date.today() + timedelta(days=365 * 4):
+                errors["event_date"] = "Please pick a date within the next 4 years."
+        except ValueError:
+            errors["event_date"] = "Please enter a real calendar date (YYYY-MM-DD)."
+
+    if len(venue) < 2:
+        errors["venue"] = "Please enter the venue."
+
+    if len(str(data.get("notes") or "")) > 800:
+        errors["notes"] = "Notes must be 800 characters or fewer."
+
+    if errors:
+        return None, errors
+
+    return {
+        "client_name": name,
+        "client_email": email,
+        "client_phone": phone,
+        "city": city,
+        "event_type": event_type,
+        "event_date": event_date,
+        "extra_dates": extra_dates,
+        "venue": venue,
+        "budget": budget,
+        "notes": notes,
+    }, {}
+
+
+# ---------------------------------------------------------------------------
+# Magic-Byte File Upload Validation
+# ---------------------------------------------------------------------------
+
+def detect_and_validate_media(
+    filename: str,
+    raw_bytes: bytes,
+    kind: str = "image",
+) -> Tuple[str, str]:
+    """
+    Validates file size, extension, anti-polyglot markers, and binary magic bytes.
+    kind: 'logo' | 'image' | 'video' | 'any'
+    Returns (normalized_ext, safe_content_type). Raises ValueError on invalid files.
+    """
+    if not filename or "." not in filename:
+        raise ValueError("File must have a valid extension.")
+
+    ext = "." + filename.rsplit(".", 1)[1].lower().strip()
+
+    if kind == "logo":
+        allowed = config.ALLOWED_LOGO_EXTS
+        max_bytes = config.MAX_LOGO_BYTES
+    elif kind == "ref_image":
+        allowed = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+        max_bytes = config.MAX_REF_IMAGE_BYTES
+    elif kind == "video":
+        allowed = config.ALLOWED_VIDEO_EXTS
+        max_bytes = config.MAX_VIDEO_BYTES
+    elif kind == "any":
+        allowed = config.ALLOWED_IMAGE_EXTS | config.ALLOWED_VIDEO_EXTS
+        max_bytes = config.MAX_VIDEO_BYTES
+    else:
+        allowed = config.ALLOWED_IMAGE_EXTS
+        max_bytes = config.MAX_IMAGE_BYTES
+
+    if ext not in allowed:
+        allowed_list = ", ".join(sorted(e.lstrip(".").upper() for e in allowed))
+        raise ValueError(f"Unsupported file type. Allowed formats: {allowed_list}.")
+
+    size = len(raw_bytes)
+    if size == 0:
+        raise ValueError("Uploaded file is empty.")
+    if size > max_bytes:
+        mb = max_bytes / (1024 * 1024)
+        raise ValueError(f"File is too large. Maximum allowed size is {mb:.0f} MB.")
+
+    head = raw_bytes[:512].lower()
+    for marker in TEXT_CONTENT_MARKERS:
+        if marker in head:
+            raise ValueError("File rejected: unsafe active content detected.")
+
+    # Verify magic bytes match claimed extension
+    if ext in (".jpg", ".jpeg"):
+        if not raw_bytes.startswith(b"\xff\xd8\xff"):
+            raise ValueError("File content does not match a valid JPEG image.")
+        return ".jpg", "image/jpeg"
+
+    if ext == ".png":
+        if not raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("File content does not match a valid PNG image.")
+        return ".png", "image/png"
+
+    if ext == ".gif":
+        if not (raw_bytes.startswith(b"GIF87a") or raw_bytes.startswith(b"GIF89a")):
+            raise ValueError("File content does not match a valid GIF image.")
+        return ".gif", "image/gif"
+
+    if ext == ".webp":
+        if not (len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP"):
+            raise ValueError("File content does not match a valid WebP image.")
+        return ".webp", "image/webp"
+
+    if ext in (".mp4", ".mov"):
+        if not (len(raw_bytes) >= 12 and raw_bytes[4:8] == b"ftyp"):
+            raise ValueError("File content does not match a valid MP4/MOV video.")
+        return ext, ("video/mp4" if ext == ".mp4" else "video/quicktime")
+
+    if ext == ".webm":
+        if not raw_bytes.startswith(b"\x1a\x45\xdf\xa3"):
+            raise ValueError("File content does not match a valid WebM video.")
+        return ".webm", "video/webm"
+
+    raise ValueError("Unsupported file type.")
