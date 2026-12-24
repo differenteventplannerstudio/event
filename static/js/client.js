@@ -151,18 +151,18 @@
     });
   }
 
-  // 2c. Client Phone OTP Confirmation inside Booking Form
-  const phoneField = document.getElementById("client_phone");
+  // 2c. Free Email OTP Confirmation inside Booking Form (Phone OTP removed)
+  const emailOtpField = document.getElementById("client_email");
   const sendOtpBtn = document.getElementById("sendOtpBtn");
   const otpVerifyBox = document.getElementById("otpVerifyBox");
   const otpCodeInput = document.getElementById("otp_code_input");
   const verifyOtpBtn = document.getElementById("verifyOtpBtn");
   const otpStatusText = document.getElementById("otpStatusText");
   const otpTokenHidden = document.getElementById("otp_token");
-  const verifiedBadge = document.getElementById("phoneVerifiedBadge");
+  const verifiedBadge = document.getElementById("emailVerifiedBadge");
 
-  if (phoneField) {
-    phoneField.addEventListener("input", () => {
+  if (emailOtpField) {
+    emailOtpField.addEventListener("input", () => {
       if (otpTokenHidden && otpTokenHidden.value) {
         otpTokenHidden.value = "";
         if (verifiedBadge) verifiedBadge.hidden = true;
@@ -170,12 +170,11 @@
     });
   }
 
-  if (sendOtpBtn && phoneField && otpVerifyBox) {
+  if (sendOtpBtn && emailOtpField && otpVerifyBox) {
     sendOtpBtn.addEventListener("click", async () => {
-      const digits = (phoneField.value || "").replace(/\D/g, "");
-      const phone10 = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
-      if (phone10.length !== 10) {
-        if (otpStatusText) otpStatusText.textContent = "Enter a valid 10-digit phone number first.";
+      const email = (emailOtpField.value || "").trim().toLowerCase();
+      if (!email || !email.includes("@") || !email.includes(".")) {
+        if (otpStatusText) otpStatusText.textContent = "Enter a valid email address first.";
         otpVerifyBox.hidden = false;
         return;
       }
@@ -185,7 +184,7 @@
         const res = await fetch("/api/otp/send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone: phone10 }),
+          body: JSON.stringify({ email }),
         });
         const data = await res.json().catch(() => ({}));
         otpVerifyBox.hidden = false;
@@ -209,12 +208,11 @@
     });
   }
 
-  if (verifyOtpBtn && otpCodeInput && phoneField) {
+  if (verifyOtpBtn && otpCodeInput && emailOtpField) {
     verifyOtpBtn.addEventListener("click", async () => {
-      const digits = (phoneField.value || "").replace(/\D/g, "");
-      const phone10 = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+      const email = (emailOtpField.value || "").trim().toLowerCase();
       const code = (otpCodeInput.value || "").replace(/\D/g, "");
-      if (phone10.length !== 10 || code.length !== 6) {
+      if (!email || code.length !== 6) {
         if (otpStatusText) otpStatusText.textContent = "Enter the 6-digit OTP code.";
         return;
       }
@@ -223,7 +221,7 @@
         const res = await fetch("/api/otp/verify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone: phone10, otp: code }),
+          body: JSON.stringify({ email, otp: code }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -232,7 +230,7 @@
         }
         if (otpTokenHidden) otpTokenHidden.value = data.verification_token || "";
         if (verifiedBadge) verifiedBadge.hidden = false;
-        if (otpStatusText) otpStatusText.textContent = "Phone number confirmed.";
+        if (otpStatusText) otpStatusText.textContent = "Email verified.";
         otpVerifyBox.hidden = true;
       } catch (_err) {
         if (otpStatusText) otpStatusText.textContent = "Network error verifying OTP.";
