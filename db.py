@@ -234,6 +234,7 @@ def _schema_statements(is_pg: bool) -> list[str]:
             client_email TEXT NOT NULL DEFAULT '',
             client_phone TEXT NOT NULL DEFAULT '',
             phone_verified INTEGER NOT NULL DEFAULT 0,
+            email_verified INTEGER NOT NULL DEFAULT 0,
             city TEXT NOT NULL DEFAULT '',
             event_type TEXT NOT NULL,
             event_date TEXT NOT NULL,
@@ -251,9 +252,9 @@ def _schema_statements(is_pg: bool) -> list[str]:
         )
         """,
         f"""
-        CREATE TABLE IF NOT EXISTS phone_otps (
+        CREATE TABLE IF NOT EXISTS email_otps (
             id {pk},
-            phone TEXT NOT NULL,
+            email TEXT NOT NULL,
             otp_hash TEXT NOT NULL,
             verification_token_hash TEXT,
             verified INTEGER NOT NULL DEFAULT 0,
@@ -801,6 +802,7 @@ def _safe_add_columns(db: DBConn) -> None:
         ("bookings", "budget", "TEXT NOT NULL DEFAULT ''"),
         ("bookings", "reference_photo_url", "TEXT NOT NULL DEFAULT ''"),
         ("bookings", "phone_verified", "INTEGER NOT NULL DEFAULT 0"),
+        ("bookings", "email_verified", "INTEGER NOT NULL DEFAULT 0"),
     ]
     for table, col, definition in migrations:
         try:
