@@ -37,14 +37,13 @@ from security import (
     is_safe_url,
     is_same_origin,
     log_audit,
-    normalize_10digit_phone,
     normalize_https_url,
     record_rate_attempt,
     reset_rate_limit,
     revoke_all_sessions,
     safe_embed_video_url,
+    send_email_otp,
     send_reset_email,
-    send_sms_otp,
     validate_booking_payload,
     validate_password_strength,
     verify_and_consume_recovery_code,
@@ -243,8 +242,8 @@ def _attach_payments_to_bookings(db, bookings: list[dict]) -> list[dict]:
                 "reference_code": b["reference_code"],
                 "client_name": b["client_name"],
                 "client_email": b.get("client_email") or "",
+                "email_verified": bool(b.get("email_verified")),
                 "client_phone": b.get("client_phone") or "",
-                "phone_verified": bool(b.get("phone_verified")),
                 "city": b.get("city") or "",
                 "event_type": b["event_type"],
                 "event_date": b["event_date"],
@@ -485,57 +484,56 @@ def api_public_site():
 
 @app.route("/api/otp/send", methods=["POST"])
 def api_otp_send():
-    """Sends a 6-digit phone confirmation OTP (hashed in DB, rate-limited, 5-min expiry)."""
+    """Sends a free 6-digit Email OTP (SHA-256 hashed in DB, rate-limited, 5-min expiry)."""
     if not is_same_origin(request):
         return jsonify({"error": "Invalid request origin."}), 403
     data = _get_json_body()
-    phone10 = normalize_10digit_phone(clean_text(data.get("phone"), 32))
-    if not phone10:
-        return jsonify({"error": "Please enter a valid 10-digit phone number first."}), 400
+    email = clean_text(data.get("email"), 160).lower()
+    if not email or not EMAIL_RE.match(email):
+        return jsonify({"error": "Please enter a valid email address first."}), 400
 
     ip = get_client_ip(request)
     ip_bucket = f"otp_ip:{ip}"
-    ph_bucket = f"otp_ph:{phone10}"
+    em_bucket = f"otp_em:{email}"
 
     with get_db() as db:
         ok_ip, wait_ip = check_rate_limit(db, ip_bucket)
-        ok_ph, wait_ph = check_rate_limit(db, ph_bucket)
-        if not ok_ip or not ok_ph:
-            wait = max(wait_ip, wait_ph)
+        ok_em, wait_em = check_rate_limit(db, em_bucket)
+        if not ok_ip or not ok_em:
+            wait = max(wait_ip, wait_em)
             resp = jsonify({"error": f"Too many OTP requests. Please try again in {max(1, (wait + 59) // 60)} minute(s)."})
             resp.status_code = 429
             resp.headers["Retry-After"] = str(wait)
             return resp
 
         record_rate_attempt(db, ip_bucket, 5, 15, 15)
-        record_rate_attempt(db, ph_bucket, 5, 15, 15)
+        record_rate_attempt(db, em_bucket, 5, 15, 15)
 
         otp_code = f"{secrets.randbelow(900000) + 100000}"
         now = datetime.now(timezone.utc)
         expires = now + timedelta(minutes=5)
-        db.execute("DELETE FROM phone_otps WHERE phone = ? AND verified = 0", (phone10,))
+        db.execute("DELETE FROM email_otps WHERE email = ? AND verified = 0", (email,))
         db.execute(
             """
-            INSERT INTO phone_otps (phone, otp_hash, verified, attempts, expires_at, created_at)
+            INSERT INTO email_otps (email, otp_hash, verified, attempts, expires_at, created_at)
             VALUES (?, ?, 0, 0, ?, ?)
             """,
-            (phone10, hash_token(f"{phone10}:{otp_code}"), expires.isoformat(), now.isoformat()),
+            (email, hash_token(f"{email}:{otp_code}"), expires.isoformat(), now.isoformat()),
         )
         settings = _load_settings(db)
-        sent, provider = send_sms_otp(phone10, otp_code, settings.get("brand_name", "Different Event Planner"))
-        log_audit(db, "client", "otp_sent", f"phone=****{phone10[-4:]} provider={provider} sent={sent}", ip)
+        sent, provider = send_email_otp(email, otp_code, settings.get("brand_name", "Different Event Planner"))
+        log_audit(db, "client", "email_otp_sent", f"provider={provider} sent={sent}", ip)
 
     payload: dict[str, Any] = {
         "ok": True,
         "expires_in": 300,
-        "sms_sent": sent,
+        "email_sent": sent,
         "message": (
-            f"OTP sent to +91 {phone10}. Enter the 6-digit code within 5 minutes."
+            f"OTP sent to {email}. Enter the 6-digit code within 5 minutes."
             if sent
-            else "OTP generated for local testing (SMS gateway not configured yet)."
+            else "OTP generated for local testing (add RESEND_API_KEY and RESET_EMAIL_FROM to send live emails)."
         ),
     }
-    # NEVER expose OTP in production responses
     if not config.IS_PRODUCTION and not sent:
         payload["dev_otp"] = otp_code
     return jsonify(payload)
@@ -546,15 +544,15 @@ def api_otp_verify():
     if not is_same_origin(request):
         return jsonify({"error": "Invalid request origin."}), 403
     data = _get_json_body()
-    phone10 = normalize_10digit_phone(clean_text(data.get("phone"), 32))
+    email = clean_text(data.get("email"), 160).lower()
     otp_code = "".join(ch for ch in clean_text(data.get("otp"), 12) if ch.isdigit())
-    if not phone10 or len(otp_code) != 6:
-        return jsonify({"error": "Enter your 10-digit phone number and 6-digit OTP."}), 400
+    if not email or not EMAIL_RE.match(email) or len(otp_code) != 6:
+        return jsonify({"error": "Enter your valid email address and 6-digit OTP."}), 400
 
     with get_db() as db:
         row = db.fetchone(
-            "SELECT * FROM phone_otps WHERE phone = ? AND verified = 0 ORDER BY id DESC LIMIT 1",
-            (phone10,),
+            "SELECT * FROM email_otps WHERE email = ? AND verified = 0 ORDER BY id DESC LIMIT 1",
+            (email,),
         )
         if not row:
             return jsonify({"error": "No active OTP found. Please request a new OTP."}), 400
@@ -567,21 +565,19 @@ def api_otp_verify():
         if exp <= datetime.now(timezone.utc):
             return jsonify({"error": "OTP expired. Please request a new OTP."}), 400
 
-        expected = row["otp_hash"]
-        candidate = hash_token(f"{phone10}:{otp_code}")
-        if not hmac.compare_digest(expected, candidate):
-            db.execute("UPDATE phone_otps SET attempts = attempts + 1 WHERE id = ?", (row["id"],))
+        if not hmac.compare_digest(row["otp_hash"], hash_token(f"{email}:{otp_code}")):
+            db.execute("UPDATE email_otps SET attempts = attempts + 1 WHERE id = ?", (row["id"],))
             return jsonify({"error": "Incorrect OTP. Please try again."}), 401
 
         raw_vtok = secrets.token_urlsafe(24)
         new_exp = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
         db.execute(
-            "UPDATE phone_otps SET verified = 1, verification_token_hash = ?, expires_at = ? WHERE id = ?",
+            "UPDATE email_otps SET verified = 1, verification_token_hash = ?, expires_at = ? WHERE id = ?",
             (hash_token(raw_vtok), new_exp, row["id"]),
         )
-        reset_rate_limit(db, f"otp_ph:{phone10}")
+        reset_rate_limit(db, f"otp_em:{email}")
 
-    return jsonify({"ok": True, "verification_token": raw_vtok, "message": "Phone number verified."})
+    return jsonify({"ok": True, "verification_token": raw_vtok, "message": "Email verified."})
 
 
 @app.route("/api/bookings", methods=["POST"])
@@ -638,25 +634,24 @@ def api_create_booking():
         ref_code = f"DEP-{datetime.now(timezone.utc).year}-{secrets.token_hex(2).upper()}{secrets.token_hex(1).upper()}"
         now = utc_now_iso()
 
-        phone_verified = 0
+        email_verified = 0
         otp_token = clean_text(data.get("otp_token"), 200)
-        phone10 = normalize_10digit_phone(cleaned["client_phone"])
-        if otp_token and phone10:
+        if otp_token and cleaned["client_email"]:
             otp_row = db.fetchone(
-                "SELECT id, expires_at FROM phone_otps WHERE phone = ? AND verification_token_hash = ? AND verified = 1 ORDER BY id DESC LIMIT 1",
-                (phone10, hash_token(otp_token)),
+                "SELECT id, expires_at FROM email_otps WHERE email = ? AND verification_token_hash = ? AND verified = 1 ORDER BY id DESC LIMIT 1",
+                (cleaned["client_email"], hash_token(otp_token)),
             )
             if otp_row:
                 exp = datetime.fromisoformat(otp_row["expires_at"])
                 if exp.tzinfo is None:
                     exp = exp.replace(tzinfo=timezone.utc)
                 if exp > datetime.now(timezone.utc):
-                    phone_verified = 1
+                    email_verified = 1
 
         db.execute(
             """
             INSERT INTO bookings (
-                reference_code, client_name, client_email, client_phone, phone_verified, city,
+                reference_code, client_name, client_email, email_verified, client_phone, city,
                 event_type, event_date, extra_dates, venue, budget, notes,
                 reference_photo_url, status, total_amount, internal_notes,
                 ip_address, created_at, updated_at
@@ -666,8 +661,8 @@ def api_create_booking():
                 ref_code,
                 cleaned["client_name"],
                 cleaned["client_email"],
+                email_verified,
                 cleaned["client_phone"],
-                phone_verified,
                 cleaned["city"],
                 cleaned["event_type"],
                 cleaned["event_date"],
