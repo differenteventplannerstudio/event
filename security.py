@@ -404,59 +404,36 @@ def normalize_https_url(raw_url: str) -> str:
     return s
 
 
-def normalize_10digit_phone(phone: str) -> str:
-    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
-    if len(digits) == 12 and digits.startswith("91"):
-        digits = digits[2:]
-    return digits if len(digits) == 10 else ""
-
-
-def send_sms_otp(phone10: str, code: str, brand_name: str) -> tuple[bool, str]:
+def send_email_otp(to_email: str, code: str, brand_name: str) -> tuple[bool, str]:
     """
-    Sends a 6-digit OTP via Fast2SMS or Twilio if configured via environment variables.
+    Sends a 6-digit Email OTP through Resend REST API (free tier: 3,000 emails/month).
     Returns (sent_ok, provider_name).
     """
-    import os
-    import base64
-    from urllib.parse import urlencode
-
-    msg = f"{brand_name}: Your verification OTP is {code}. Valid for 5 minutes."
-
-    fast2sms_key = os.environ.get("FAST2SMS_API_KEY", "").strip()
-    if fast2sms_key:
-        payload = json.dumps({"route": "q", "message": msg, "numbers": phone10}).encode("utf-8")
-        req = urllib.request.Request(
-            "https://www.fast2sms.com/dev/bulkV2",
-            data=payload,
-            method="POST",
-            headers={"authorization": fast2sms_key, "Content-Type": "application/json"},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                return 200 <= resp.status < 300, "fast2sms"
-        except Exception:
-            return False, "fast2sms"
-
-    tw_sid = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
-    tw_tok = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
-    tw_from = os.environ.get("TWILIO_FROM_NUMBER", "").strip()
-    if tw_sid and tw_tok and tw_from:
-        url = f"https://api.twilio.com/2010-04-01/Accounts/{tw_sid}/Messages.json"
-        body = urlencode({"To": f"+91{phone10}", "From": tw_from, "Body": msg}).encode("utf-8")
-        auth = base64.b64encode(f"{tw_sid}:{tw_tok}".encode("utf-8")).decode("ascii")
-        req = urllib.request.Request(
-            url,
-            data=body,
-            method="POST",
-            headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                return 200 <= resp.status < 300, "twilio"
-        except Exception:
-            return False, "twilio"
-
-    return False, "unconfigured"
+    if not config.RESEND_API_KEY or not config.RESET_EMAIL_FROM or not to_email:
+        return False, "unconfigured"
+    payload = {
+        "from": config.RESET_EMAIL_FROM,
+        "to": [to_email],
+        "subject": f"{brand_name} - Your Verification Code",
+        "text": (
+            f"Your {brand_name} booking verification OTP is: {code}\n\n"
+            "This code is valid for 5 minutes. If you did not request this code, you can safely ignore this email."
+        ),
+    }
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {config.RESEND_API_KEY}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300, "resend"
+    except Exception:
+        return False, "resend"
 
 
 def validate_booking_payload(data: dict) -> Tuple[Optional[dict], dict]:
