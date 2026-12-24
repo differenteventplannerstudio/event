@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ code }} — {{ title }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,600&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/client.css">
+</head>
+<body>
+  <main style="min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 2rem;">
+    <div class="bezel" style="max-width: 520px; width: 100%;">
+      <div class="bezel-inner" style="padding: 3rem 2.5rem; text-align: center;">
+        <span class="eyebrow">Error {{ code }}</span>
+        <h1 class="section-heading" style="font-size: 2.7rem;">{{ title }}</h1>
+        <p class="section-lead" style="margin-inline: auto;">{{ message }}</p>
+        <div style="margin-top: 2rem;">
+          <a href="/" class="btn-island">
+            <span>Return Home</span>
+            <span class="btn-icon-wrap" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+            </span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
