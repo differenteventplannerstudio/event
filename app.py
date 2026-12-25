@@ -4,7 +4,7 @@ import json
 import mimetypes
 import secrets
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from typing import Any, Callable
 
@@ -42,8 +42,9 @@ from security import (
     reset_rate_limit,
     revoke_all_sessions,
     safe_embed_video_url,
-    send_email_otp,
+    send_booking_alert_email,
     send_reset_email,
+    send_whatsapp_alert_api,
     validate_booking_payload,
     validate_password_strength,
     verify_and_consume_recovery_code,
@@ -51,7 +52,7 @@ from security import (
     verify_password,
 )
 from storage import resolve_local_media_path, save_uploaded_media
-from pdf_util import build_quotation_pdf
+from pdf_util import build_payment_receipt_pdf, build_quotation_pdf
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = config.SECRET_KEY
@@ -88,6 +89,11 @@ PUBLIC_SETTING_KEYS = {
     "contact_hours",
     "contact_instagram",
     "facebook_url",
+    "snapchat_url",
+    "linkedin_url",
+    "google_meet_url",
+    "about_page_title",
+    "about_page_body",
     "footer_tagline",
     "terms_content",
     "cancellation_content",
@@ -100,6 +106,9 @@ EDITABLE_URL_KEYS = {
     "contact_whatsapp",
     "contact_instagram",
     "facebook_url",
+    "snapchat_url",
+    "linkedin_url",
+    "google_meet_url",
 }
 
 VALID_BOOKING_STATUSES = {"pending", "confirmed", "cancelled"}
@@ -208,6 +217,34 @@ def _compute_payment_status(booking_status: str, total_amount: float, paid_amoun
     return "partial"
 
 
+def _parse_quotation_items(raw_json: object) -> list[dict]:
+    if isinstance(raw_json, list):
+        source = raw_json
+    else:
+        try:
+            source = json.loads(str(raw_json or "[]"))
+        except json.JSONDecodeError:
+            source = []
+    if not isinstance(source, list):
+        return []
+    out = []
+    for item in source[:30]:
+        if not isinstance(item, dict):
+            continue
+        desc = clean_text(item.get("description"), 140)
+        try:
+            qty = max(0.0, float(item.get("qty") or 1))
+        except (TypeError, ValueError):
+            qty = 1.0
+        try:
+            rate = max(0.0, float(item.get("rate") or 0))
+        except (TypeError, ValueError):
+            rate = 0.0
+        if desc:
+            out.append({"description": desc, "qty": round(qty, 2), "rate": round(rate, 2), "amount": round(qty * rate, 2)})
+    return out
+
+
 def _attach_payments_to_bookings(db, bookings: list[dict]) -> list[dict]:
     if not bookings:
         return []
@@ -254,6 +291,7 @@ def _attach_payments_to_bookings(db, bookings: list[dict]) -> list[dict]:
                 "reference_photo_url": b.get("reference_photo_url") or "",
                 "status": b["status"],
                 "total_amount": total_amount,
+                "quotation_items": _parse_quotation_items(b.get("quotation_items_json")),
                 "paid_amount": paid_total,
                 "balance_due": balance_due,
                 "payment_status": _compute_payment_status(b["status"], total_amount, paid_total),
@@ -342,7 +380,7 @@ def apply_security_headers(resp: Response) -> Response:
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' https: data: blob:; "
         "media-src 'self' https: blob:; "
-        "frame-src https://www.youtube-nocookie.com https://player.vimeo.com; "
+        "frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.instagram.com; "
         "connect-src 'self'; "
         "object-src 'none'; "
         "base-uri 'self'; "
@@ -354,7 +392,7 @@ def apply_security_headers(resp: Response) -> Response:
     if request.path.startswith("/api/admin") or request.path.startswith(config.ADMIN_PATH):
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         resp.headers["Pragma"] = "no-cache"
-    elif request.path in ("/", "/site", "/terms", "/cancellation", "/api/public/site"):
+    elif request.path in ("/", "/events", "/about", "/site", "/terms", "/cancellation", "/api/public/site"):
         resp.headers["Cache-Control"] = "no-cache, must-revalidate"
     return resp
 
@@ -412,6 +450,27 @@ def client_home():
         gallery=gallery,
         reviews=reviews,
     )
+
+
+@app.route("/events")
+def events_page():
+    ensure_initialized()
+    with get_db() as db:
+        settings = _load_settings(db)
+        events = [
+            _serialize_event(r)
+            for r in db.fetchall("SELECT * FROM events WHERE is_published = 1 ORDER BY sort_order ASC, id ASC")
+        ]
+    return render_template("events.html", settings=settings, events=events)
+
+
+@app.route("/about")
+def about_page():
+    ensure_initialized()
+    with get_db() as db:
+        settings = _load_settings(db)
+    paragraphs = [p.strip() for p in settings.get("about_page_body", "").split("\n\n") if p.strip()]
+    return render_template("about.html", settings=settings, paragraphs=paragraphs)
 
 
 @app.route("/terms")
@@ -482,102 +541,52 @@ def api_public_site():
     return jsonify({"settings": settings, "events": events, "gallery": gallery, "reviews": reviews})
 
 
-@app.route("/api/otp/send", methods=["POST"])
-def api_otp_send():
-    """Sends a free 6-digit Email OTP (SHA-256 hashed in DB, rate-limited, 5-min expiry)."""
+@app.route("/api/reviews", methods=["POST"])
+def api_submit_client_review():
+    """Public client review submission. Saved as pending (is_published=0) until owner approves."""
     if not is_same_origin(request):
         return jsonify({"error": "Invalid request origin."}), 403
+
     data = _get_json_body()
-    email = clean_text(data.get("email"), 160).lower()
-    if not email or not EMAIL_RE.match(email):
-        return jsonify({"error": "Please enter a valid email address first."}), 400
+    if clean_text(data.get("website"), 200):
+        return jsonify({"ok": True, "message": "Thank you for your review."}), 201
 
     ip = get_client_ip(request)
-    ip_bucket = f"otp_ip:{ip}"
-    em_bucket = f"otp_em:{email}"
-
+    bucket = f"review:{ip}"
     with get_db() as db:
-        ok_ip, wait_ip = check_rate_limit(db, ip_bucket)
-        ok_em, wait_em = check_rate_limit(db, em_bucket)
-        if not ok_ip or not ok_em:
-            wait = max(wait_ip, wait_em)
-            resp = jsonify({"error": f"Too many OTP requests. Please try again in {max(1, (wait + 59) // 60)} minute(s)."})
+        allowed, retry_after = check_rate_limit(db, bucket)
+        if not allowed:
+            resp = jsonify({"error": "Too many reviews submitted recently. Please try again later."})
             resp.status_code = 429
-            resp.headers["Retry-After"] = str(wait)
+            resp.headers["Retry-After"] = str(retry_after)
             return resp
 
-        record_rate_attempt(db, ip_bucket, 5, 15, 15)
-        record_rate_attempt(db, em_bucket, 5, 15, 15)
+        author = clean_text(data.get("author_name"), 120)
+        event_type = clean_text(data.get("event_type"), 80)
+        location = clean_text(data.get("event_location"), 80)
+        quote = clean_text(data.get("quote"), 800)
+        try:
+            rating = max(1, min(5, int(data.get("rating") or 5)))
+        except (TypeError, ValueError):
+            rating = 5
 
-        otp_code = f"{secrets.randbelow(900000) + 100000}"
-        now = datetime.now(timezone.utc)
-        expires = now + timedelta(minutes=5)
-        db.execute("DELETE FROM email_otps WHERE email = ? AND verified = 0", (email,))
+        if len(author) < 2 or len(quote) < 6:
+            return jsonify({"error": "Please enter your name and review (at least 6 characters)."}), 400
+
+        record_rate_attempt(db, bucket, 5, 30, 30)
+        now = utc_now_iso()
         db.execute(
             """
-            INSERT INTO email_otps (email, otp_hash, verified, attempts, expires_at, created_at)
-            VALUES (?, ?, 0, 0, ?, ?)
+            INSERT INTO reviews (
+                author_name, event_type, event_location, rating, quote,
+                source, review_date, is_published, sort_order, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'Client Submission', ?, 0, 0, ?, ?)
             """,
-            (email, hash_token(f"{email}:{otp_code}"), expires.isoformat(), now.isoformat()),
+            (author, event_type, location, rating, quote, datetime.now(timezone.utc).strftime("%Y-%m"), now, now),
         )
-        settings = _load_settings(db)
-        sent, provider = send_email_otp(email, otp_code, settings.get("brand_name", "Different Event Planner"))
-        log_audit(db, "client", "email_otp_sent", f"provider={provider} sent={sent}", ip)
+        log_audit(db, "client", "review_submitted", f"{author} ({rating} stars) - pending approval", ip)
 
-    payload: dict[str, Any] = {
-        "ok": True,
-        "expires_in": 300,
-        "email_sent": sent,
-        "message": (
-            f"OTP sent to {email}. Enter the 6-digit code within 5 minutes."
-            if sent
-            else "OTP generated for local testing (add RESEND_API_KEY and RESET_EMAIL_FROM to send live emails)."
-        ),
-    }
-    if not config.IS_PRODUCTION and not sent:
-        payload["dev_otp"] = otp_code
-    return jsonify(payload)
-
-
-@app.route("/api/otp/verify", methods=["POST"])
-def api_otp_verify():
-    if not is_same_origin(request):
-        return jsonify({"error": "Invalid request origin."}), 403
-    data = _get_json_body()
-    email = clean_text(data.get("email"), 160).lower()
-    otp_code = "".join(ch for ch in clean_text(data.get("otp"), 12) if ch.isdigit())
-    if not email or not EMAIL_RE.match(email) or len(otp_code) != 6:
-        return jsonify({"error": "Enter your valid email address and 6-digit OTP."}), 400
-
-    with get_db() as db:
-        row = db.fetchone(
-            "SELECT * FROM email_otps WHERE email = ? AND verified = 0 ORDER BY id DESC LIMIT 1",
-            (email,),
-        )
-        if not row:
-            return jsonify({"error": "No active OTP found. Please request a new OTP."}), 400
-        if int(row.get("attempts") or 0) >= 5:
-            return jsonify({"error": "Too many incorrect OTP attempts. Please request a new OTP."}), 429
-
-        exp = datetime.fromisoformat(row["expires_at"])
-        if exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
-        if exp <= datetime.now(timezone.utc):
-            return jsonify({"error": "OTP expired. Please request a new OTP."}), 400
-
-        if not hmac.compare_digest(row["otp_hash"], hash_token(f"{email}:{otp_code}")):
-            db.execute("UPDATE email_otps SET attempts = attempts + 1 WHERE id = ?", (row["id"],))
-            return jsonify({"error": "Incorrect OTP. Please try again."}), 401
-
-        raw_vtok = secrets.token_urlsafe(24)
-        new_exp = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
-        db.execute(
-            "UPDATE email_otps SET verified = 1, verification_token_hash = ?, expires_at = ? WHERE id = ?",
-            (hash_token(raw_vtok), new_exp, row["id"]),
-        )
-        reset_rate_limit(db, f"otp_em:{email}")
-
-    return jsonify({"ok": True, "verification_token": raw_vtok, "message": "Email verified."})
+    return jsonify({"ok": True, "message": "Thank you! Your review has been sent to our studio for approval."}), 201
 
 
 @app.route("/api/bookings", methods=["POST"])
@@ -634,20 +643,6 @@ def api_create_booking():
         ref_code = f"DEP-{datetime.now(timezone.utc).year}-{secrets.token_hex(2).upper()}{secrets.token_hex(1).upper()}"
         now = utc_now_iso()
 
-        email_verified = 0
-        otp_token = clean_text(data.get("otp_token"), 200)
-        if otp_token and cleaned["client_email"]:
-            otp_row = db.fetchone(
-                "SELECT id, expires_at FROM email_otps WHERE email = ? AND verification_token_hash = ? AND verified = 1 ORDER BY id DESC LIMIT 1",
-                (cleaned["client_email"], hash_token(otp_token)),
-            )
-            if otp_row:
-                exp = datetime.fromisoformat(otp_row["expires_at"])
-                if exp.tzinfo is None:
-                    exp = exp.replace(tzinfo=timezone.utc)
-                if exp > datetime.now(timezone.utc):
-                    email_verified = 1
-
         db.execute(
             """
             INSERT INTO bookings (
@@ -655,13 +650,12 @@ def api_create_booking():
                 event_type, event_date, extra_dates, venue, budget, notes,
                 reference_photo_url, status, total_amount, internal_notes,
                 ip_address, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, '', ?, ?, ?)
+            ) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, '', ?, ?, ?)
             """,
             (
                 ref_code,
                 cleaned["client_name"],
                 cleaned["client_email"],
-                email_verified,
                 cleaned["client_phone"],
                 cleaned["city"],
                 cleaned["event_type"],
@@ -676,13 +670,34 @@ def api_create_booking():
                 now,
             ),
         )
-        log_audit(db, "client", "booking_created", f"{ref_code} · {cleaned['event_type']} · {cleaned['event_date']}", ip)
+        settings = _load_settings(db)
+        owner_row = db.fetchone("SELECT email FROM owner_account LIMIT 1")
+        alert_email = config.OWNER_EMAIL_ENV or (owner_row["email"] if owner_row else "") or settings.get("contact_email", "")
+        alert_payload = dict(cleaned, reference_code=ref_code)
+        email_alert_sent = send_booking_alert_email(alert_email, alert_payload, settings.get("brand_name", "Different Event Planner"))
+        wa_api_sent = send_whatsapp_alert_api(settings.get("contact_phone", "919157193357"), alert_payload, settings.get("brand_name", "Different Event Planner"))
+        log_audit(db, "client", "booking_created", f"{ref_code} · {cleaned['event_type']} · {cleaned['event_date']} (mail={email_alert_sent}, wa_api={wa_api_sent})", ip)
+
+        from urllib.parse import quote
+        wa_digits = "".join(ch for ch in settings.get("contact_phone", "919157193357") if ch.isdigit())
+        if len(wa_digits) == 10:
+            wa_digits = "91" + wa_digits
+        wa_text = (
+            f"New Booking Inquiry ({ref_code})\n"
+            f"Name: {cleaned['client_name']}\n"
+            f"Phone: {cleaned['client_phone']}\n"
+            f"Event: {cleaned['event_type']}\n"
+            f"Date: {cleaned['event_date']}\n"
+            f"Venue: {cleaned['venue']}"
+        )
+        whatsapp_order_url = f"https://wa.me/{wa_digits}?text={quote(wa_text)}"
 
     return jsonify(
         {
             "ok": True,
             "reference_code": ref_code,
             "message": "Your booking inquiry has been received. Our team will reach out shortly.",
+            "whatsapp_order_url": whatsapp_order_url,
             "summary": {
                 "name": cleaned["client_name"],
                 "event_type": cleaned["event_type"],
@@ -1043,6 +1058,81 @@ def api_admin_reset_password():
 # Authenticated Owner Dashboard APIs
 # ---------------------------------------------------------------------------
 
+@app.route("/api/admin/reports", methods=["GET"])
+@require_admin(require_csrf=False)
+def api_admin_reports(session_row):
+    """Returns Weekly, Monthly, or Yearly booking & revenue reports."""
+    period = clean_text(request.args.get("period"), 20).lower() or "monthly"
+    if period not in ("weekly", "monthly", "yearly"):
+        period = "monthly"
+
+    today = date.today()
+    if period == "weekly":
+        start_date = today - timedelta(days=6)
+        label = f"Weekly Report ({start_date.isoformat()} to {today.isoformat()})"
+    elif period == "yearly":
+        start_date = date(today.year, 1, 1)
+        label = f"Yearly Report ({today.year})"
+    else:
+        start_date = date(today.year, today.month, 1)
+        label = f"Monthly Report ({today.strftime('%B %Y')})"
+
+    start_iso = start_date.isoformat()
+
+    with get_db() as db:
+        raw_bookings = db.fetchall("SELECT * FROM bookings ORDER BY created_at DESC, id DESC")
+        bookings = _attach_payments_to_bookings(db, raw_bookings)
+
+    period_bookings = [
+        b for b in bookings
+        if (b.get("created_at") or "")[:10] >= start_iso or (b.get("event_date") or "") >= start_iso
+    ]
+    # Exact payments received inside the selected period
+    payments_in_period = []
+    for b in bookings:
+        for p in b.get("payments", []):
+            if (p.get("payment_date") or "") >= start_iso:
+                payments_in_period.append(
+                    {
+                        "booking_ref": b["reference_code"],
+                        "client_name": b["client_name"],
+                        "event_type": b["event_type"],
+                        "amount": float(p.get("amount") or 0),
+                        "payment_date": p.get("payment_date") or "",
+                        "method": p.get("method") or "",
+                    }
+                )
+
+    active = [b for b in period_bookings if b["status"] != "cancelled"]
+    by_event: dict[str, int] = {}
+    for b in period_bookings:
+        key = b.get("event_type") or "Other"
+        by_event[key] = by_event.get(key, 0) + 1
+    top_events = sorted(
+        [{"event_type": k, "count": v} for k, v in by_event.items()],
+        key=lambda x: x["count"],
+        reverse=True,
+    )[:8]
+
+    summary = {
+        "period": period,
+        "label": label,
+        "start_date": start_iso,
+        "end_date": today.isoformat(),
+        "total_bookings": len(period_bookings),
+        "confirmed_count": sum(1 for b in period_bookings if b["status"] == "confirmed"),
+        "pending_count": sum(1 for b in period_bookings if b["status"] == "pending"),
+        "cancelled_count": sum(1 for b in period_bookings if b["status"] == "cancelled"),
+        "total_quoted": round(sum(b["total_amount"] for b in active), 2),
+        "total_collected": round(sum(p["amount"] for p in payments_in_period), 2),
+        "remaining_balance": round(sum(b["balance_due"] for b in active), 2),
+        "top_events": top_events,
+        "payments": payments_in_period,
+        "bookings": period_bookings,
+    }
+    return jsonify(summary)
+
+
 @app.route("/api/admin/overview", methods=["GET"])
 @require_admin(require_csrf=False)
 def api_admin_overview(session_row):
@@ -1077,9 +1167,35 @@ def api_admin_overview(session_row):
         except json.JSONDecodeError:
             unused_codes = 0
 
+    today = date.today()
+    reminders = []
+    for b in active_bookings:
+        try:
+            ev_dt = date.fromisoformat(b["event_date"])
+            diff = (ev_dt - today).days
+            if 0 <= diff <= 14:
+                reminders.append(
+                    {
+                        "id": b["id"],
+                        "reference_code": b["reference_code"],
+                        "client_name": b["client_name"],
+                        "client_phone": b["client_phone"],
+                        "event_type": b["event_type"],
+                        "event_date": b["event_date"],
+                        "venue": b["venue"],
+                        "status": b["status"],
+                        "balance_due": b["balance_due"],
+                        "days_until": diff,
+                    }
+                )
+        except ValueError:
+            pass
+    reminders.sort(key=lambda r: r["days_until"])
+
     return jsonify(
         {
             "kpis": kpis,
+            "reminders": reminders,
             "bookings": bookings,
             "events": events,
             "gallery": gallery,
@@ -1126,13 +1242,20 @@ def api_admin_update_booking(session_row, booking_id: int):
         if "internal_notes" in data:
             new_internal = clean_text(data.get("internal_notes"), 2000)
 
+        new_items_json = existing.get("quotation_items_json") or "[]"
+        if "quotation_items" in data and isinstance(data.get("quotation_items"), list):
+            parsed_items = _parse_quotation_items(data.get("quotation_items"))
+            new_items_json = json.dumps(parsed_items)
+            if parsed_items and "total_amount" not in data:
+                new_total = round(sum(x["amount"] for x in parsed_items), 2)
+
         db.execute(
             """
             UPDATE bookings
-            SET status = ?, total_amount = ?, internal_notes = ?, updated_at = ?
+            SET status = ?, total_amount = ?, quotation_items_json = ?, internal_notes = ?, updated_at = ?
             WHERE id = ?
             """,
-            (new_status, new_total, new_internal, utc_now_iso(), booking_id),
+            (new_status, new_total, new_items_json, new_internal, utc_now_iso(), booking_id),
         )
         log_audit(
             db,
@@ -1143,8 +1266,45 @@ def api_admin_update_booking(session_row, booking_id: int):
         )
         updated = db.fetchone("SELECT * FROM bookings WHERE id = ?", (booking_id,))
         enriched = _attach_payments_to_bookings(db, [updated])[0]
+        settings = _load_settings(db)
 
-    return jsonify({"ok": True, "booking": enriched})
+        notifications = {
+            "client_email_sent": False,
+            "client_whatsapp_sent": False,
+            "client_whatsapp_url": "",
+        }
+        if existing["status"] != "confirmed" and new_status == "confirmed":
+            brand = settings.get("brand_name", "Different Event Planner")
+            if updated.get("client_email"):
+                notifications["client_email_sent"] = send_booking_confirmed_email(
+                    updated["client_email"], enriched, brand, settings.get("contact_phone", "")
+                )
+            if updated.get("client_phone"):
+                notifications["client_whatsapp_sent"] = send_client_whatsapp_confirmed_api(
+                    updated["client_phone"], enriched, brand
+                )
+                from urllib.parse import quote
+                c_digits = "".join(ch for ch in str(updated["client_phone"]) if ch.isdigit())
+                if len(c_digits) == 10:
+                    c_digits = "91" + c_digits
+                if len(c_digits) >= 10:
+                    c_msg = (
+                        f"Hello {updated['client_name']}, your booking with {brand} is CONFIRMED.\n"
+                        f"Ref: {updated['reference_code']}\n"
+                        f"Event: {updated['event_type']}\n"
+                        f"Date: {updated['event_date']}\n"
+                        f"Venue: {updated['venue']}"
+                    )
+                    notifications["client_whatsapp_url"] = f"https://wa.me/{c_digits}?text={quote(c_msg)}"
+            log_audit(
+                db,
+                session_row["owner_id"],
+                "client_confirm_notify",
+                f"{updated['reference_code']} (mail={notifications['client_email_sent']}, wa_api={notifications['client_whatsapp_sent']})",
+                ip,
+            )
+
+    return jsonify({"ok": True, "booking": enriched, "notifications": notifications})
 
 
 @app.route("/api/admin/bookings/<int:booking_id>/payments", methods=["POST"])
@@ -1268,6 +1428,7 @@ def api_admin_edit_booking(session_row, booking_id: int):
         if status not in VALID_BOOKING_STATUSES:
             return jsonify({"error": "Invalid booking status."}), 400
 
+        q_items = _parse_quotation_items(data.get("quotation_items", existing.get("quotation_items_json")))
         try:
             total_amount = round(float(data.get("total_amount", existing.get("total_amount") or 0)), 2)
             if total_amount < 0:
@@ -1280,13 +1441,13 @@ def api_admin_edit_booking(session_row, booking_id: int):
             UPDATE bookings
             SET client_name = ?, client_email = ?, client_phone = ?, city = ?,
                 event_type = ?, event_date = ?, extra_dates = ?, venue = ?, budget = ?,
-                notes = ?, internal_notes = ?, status = ?, total_amount = ?, updated_at = ?
+                notes = ?, internal_notes = ?, status = ?, total_amount = ?, quotation_items_json = ?, updated_at = ?
             WHERE id = ?
             """,
             (
                 client_name, client_email, client_phone, city,
                 event_type, event_date, extra_dates, venue, budget,
-                notes, internal_notes, status, total_amount, utc_now_iso(), booking_id,
+                notes, internal_notes, status, total_amount, json.dumps(q_items), utc_now_iso(), booking_id,
             ),
         )
         log_audit(db, session_row["owner_id"], "booking_edited", f"{existing['reference_code']} · {client_name}", ip)
@@ -1312,6 +1473,86 @@ def api_admin_booking_quotation_pdf(session_row, booking_id: int):
         contact_email=settings.get("contact_email", ""),
     )
     filename = f"quotation-{booking['reference_code']}.pdf"
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@app.route("/api/admin/bookings/<int:booking_id>/event.ics", methods=["GET"])
+@require_admin(require_csrf=False)
+def api_admin_booking_ics(session_row, booking_id: int):
+    """Exports an .ics calendar file with a 1-day-before VALARM reminder."""
+    with get_db() as db:
+        b = db.fetchone("SELECT * FROM bookings WHERE id = ?", (booking_id,))
+        if not b:
+            return jsonify({"error": "Booking not found."}), 404
+        settings = _load_settings(db)
+
+    try:
+        ev_date = date.fromisoformat(b["event_date"])
+    except ValueError:
+        ev_date = date.today()
+    dt_start = ev_date.strftime("%Y%m%d")
+    dt_end = (ev_date + timedelta(days=1)).strftime("%Y%m%d")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+    def ics_esc(val: str) -> str:
+        return (val or "").replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
+
+    summary = f"{b['event_type']} - {b['client_name']} ({b['reference_code']})"
+    desc = f"Client: {b['client_name']}\\nMobile: {b.get('client_phone','')}\\nVenue: {b['venue']}\\nCity: {b.get('city','')}\\nNotes: {b.get('notes','')}"
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        f"PRODID:-//{settings.get('brand_name', 'Different Event Planner')}//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        f"UID:{b['reference_code']}@differenteventplanner\r\n"
+        f"DTSTAMP:{stamp}\r\n"
+        f"DTSTART;VALUE=DATE:{dt_start}\r\n"
+        f"DTEND;VALUE=DATE:{dt_end}\r\n"
+        f"SUMMARY:{ics_esc(summary)}\r\n"
+        f"LOCATION:{ics_esc(b['venue'])}\r\n"
+        f"DESCRIPTION:{desc}\r\n"
+        "BEGIN:VALARM\r\n"
+        "TRIGGER:-P1D\r\n"
+        "ACTION:DISPLAY\r\n"
+        f"DESCRIPTION:Reminder: {ics_esc(summary)} is tomorrow!\r\n"
+        "END:VALARM\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    )
+    return Response(
+        ics.encode("utf-8"),
+        mimetype="text/calendar",
+        headers={
+            "Content-Disposition": f'attachment; filename="{b["reference_code"]}.ics"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@app.route("/api/admin/bookings/<int:booking_id>/receipt.pdf", methods=["GET"])
+@require_admin(require_csrf=False)
+def api_admin_booking_receipt_pdf(session_row, booking_id: int):
+    with get_db() as db:
+        row = db.fetchone("SELECT * FROM bookings WHERE id = ?", (booking_id,))
+        if not row:
+            return jsonify({"error": "Booking not found."}), 404
+        booking = _attach_payments_to_bookings(db, [row])[0]
+        settings = _load_settings(db)
+
+    pdf_bytes = build_payment_receipt_pdf(
+        brand_name=settings.get("brand_name", "Different Event Planner"),
+        currency=settings.get("currency_symbol", "₹"),
+        booking=booking,
+        contact_email=settings.get("contact_email", ""),
+    )
+    filename = f"payment-receipt-{booking['reference_code']}.pdf"
     return Response(
         pdf_bytes,
         mimetype="application/pdf",
@@ -1791,9 +2032,9 @@ def api_admin_update_settings(session_row):
         for key, raw_val in data.items():
             if key not in PUBLIC_SETTING_KEYS:
                 continue
-            max_len = 8000 if key in ("terms_content", "cancellation_content") else 1000
+            max_len = 8000 if key in ("terms_content", "cancellation_content", "about_page_body") else 1000
             val = clean_text(raw_val, max_len)
-            if key == "facebook_url" and val:
+            if key in ("facebook_url", "snapchat_url", "linkedin_url", "google_meet_url") and val:
                 try:
                     val = normalize_https_url(val)
                 except ValueError as exc:
