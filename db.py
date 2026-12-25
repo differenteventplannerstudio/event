@@ -53,7 +53,10 @@ class DBConn:
     def execute(self, sql: str, params: tuple = ()) -> Any:
         q = _convert_placeholders(sql)
         cur = self.raw.cursor(cursor_factory=self._pg_extras.RealDictCursor) if self.is_pg else self.raw.cursor()
-        cur.execute(q, params)
+        if params:
+            cur.execute(q, params)
+        else:
+            cur.execute(q)
         return cur
 
     def fetchone(self, sql: str, params: tuple = ()) -> Optional[dict]:
@@ -820,13 +823,19 @@ def _safe_add_columns(db: DBConn) -> None:
     for table, col, definition in migrations:
         try:
             if db.is_pg:
-                db.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {definition}")
+                exists = db.fetchone(
+                    "SELECT 1 FROM information_schema.columns WHERE table_name = ? AND column_name = ?",
+                    (table, col),
+                )
+                if not exists:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {definition}")
             else:
                 cols = [r["name"] for r in db.fetchall(f"PRAGMA table_info({table})")]
                 if col not in cols:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {definition}")
         except Exception:
-            pass
+            if db.is_pg:
+                db.rollback()
 
 
 def ensure_initialized() -> None:
@@ -852,7 +861,7 @@ def ensure_initialized() -> None:
                     )
 
             # Migrate any legacy 'Signature' category out cleanly
-            db.execute("UPDATE events SET category = 'Wedding' WHERE category = 'Signature' AND slug LIKE '%wedding%'")
+            db.execute("UPDATE events SET category = ? WHERE category = ? AND slug LIKE ?", ("Wedding", "Signature", "%wedding%"))
             db.execute("UPDATE events SET category = 'Wedding' WHERE category = 'Signature' AND slug IN ('reception-stage-decor','bridal-dolly','varmala-setup','sangeet-entry','bridal-entry','couple-entry')")
             db.execute("UPDATE events SET category = 'Corporate' WHERE category = 'Signature' AND slug = 'opening-ceremony'")
             db.execute("UPDATE events SET category = 'Private' WHERE category = 'Signature' AND slug = 'surprise-room-decor'")
