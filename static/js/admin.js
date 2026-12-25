@@ -334,6 +334,7 @@
     reviews: "Reviews & Google Link",
     settings: "Brand, Logo & Footer",
     policies: "Terms & Cancellation",
+    reports: "Weekly / Monthly / Yearly Reports",
     security: "Security & Account",
   };
 
@@ -350,6 +351,7 @@
     });
     $("tabTitle").textContent = tabTitles[tabName] || "Studio";
     if ($("adminBottomDock")) $("adminBottomDock").hidden = false;
+    if (tabName === "reports") loadReport(currentReportPeriod);
     $("sidebar").classList.remove("is-open");
     $("sidebarScrim").classList.remove("is-open");
   }
@@ -402,14 +404,63 @@
       renderBookings();
     });
   }
-  $("drawerToggle").addEventListener("click", () => {
-    $("sidebar").classList.toggle("is-open");
-    $("sidebarScrim").classList.toggle("is-open");
-  });
-  $("sidebarScrim").addEventListener("click", () => {
-    $("sidebar").classList.remove("is-open");
-    $("sidebarScrim").classList.remove("is-open");
-  });
+  // Dark Mode Toggle (persisted)
+  const aRoot = document.documentElement;
+  const savedAdminTheme = localStorage.getItem("dep_theme") || "light";
+  aRoot.setAttribute("data-theme", savedAdminTheme);
+  if ($("adminThemeToggleBtn")) {
+    $("adminThemeToggleBtn").addEventListener("click", () => {
+      const next = aRoot.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      aRoot.setAttribute("data-theme", next);
+      localStorage.setItem("dep_theme", next);
+      if ($("adminThemeLabel")) $("adminThemeLabel").textContent = next === "dark" ? "Light Mode" : "Dark Mode";
+    });
+  }
+
+  // Safe Delete Confirmation Modal (must type "delete")
+  let pendingDeleteFn = null;
+  const closeDeleteModal = () => {
+    pendingDeleteFn = null;
+    if ($("deleteConfirmBackdrop")) $("deleteConfirmBackdrop").hidden = true;
+    if ($("deleteConfirmInput")) $("deleteConfirmInput").value = "";
+    if ($("deleteConfirmBtn")) $("deleteConfirmBtn").disabled = true;
+  };
+  function confirmTypeDelete(label, onConfirm) {
+    pendingDeleteFn = onConfirm;
+    $("deleteConfirmDesc").textContent = `You are about to permanently delete "${label}". This action cannot be undone.`;
+    $("deleteConfirmInput").value = "";
+    $("deleteConfirmBtn").disabled = true;
+    $("deleteConfirmBackdrop").hidden = false;
+    setTimeout(() => $("deleteConfirmInput").focus(), 50);
+  }
+  if ($("deleteConfirmInput")) {
+    $("deleteConfirmInput").addEventListener("input", () => {
+      $("deleteConfirmBtn").disabled = $("deleteConfirmInput").value.trim().toLowerCase() !== "delete";
+    });
+  }
+  if ($("deleteConfirmBtn")) {
+    $("deleteConfirmBtn").addEventListener("click", async () => {
+      const fn = pendingDeleteFn;
+      closeDeleteModal();
+      if (typeof fn === "function") await fn();
+    });
+  }
+  if ($("deleteCancelBtn")) $("deleteCancelBtn").addEventListener("click", closeDeleteModal);
+  if ($("deleteCancelBtn2")) $("deleteCancelBtn2").addEventListener("click", closeDeleteModal);
+
+  // Safe null checks for removed top pill elements
+  if ($("drawerToggle")) {
+    $("drawerToggle").addEventListener("click", () => {
+      $("sidebar").classList.toggle("is-open");
+      $("sidebarScrim").classList.toggle("is-open");
+    });
+  }
+  if ($("sidebarScrim")) {
+    $("sidebarScrim").addEventListener("click", () => {
+      $("sidebar").classList.remove("is-open");
+      $("sidebarScrim").classList.remove("is-open");
+    });
+  }
   $("refreshBtn").addEventListener("click", () => loadOverview(true));
 
   // Load Overview
@@ -467,7 +518,7 @@
 
       heroBento.replaceChildren(
         el("div", { className: "bezel-card" }, [
-          el("div", { className: "card", style: "display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.25rem;align-items:end;" }, [
+          el("div", { className: "card hero-bento-inner" }, [
             el("div", null, [
               el("div", { className: "kpi-label", textContent: "Payments Collected" }),
               el("div", { className: "kpi-value", style: "font-size:2.6rem;", textContent: formatMoney(k.collected_total) }),
@@ -518,7 +569,8 @@
           svg.setAttribute("viewBox", "0 0 88 88");
           const bg = document.createElementNS(svgNS, "circle");
           bg.setAttribute("cx", "44"); bg.setAttribute("cy", "44"); bg.setAttribute("r", "36");
-          bg.setAttribute("fill", "none"); bg.setAttribute("stroke", "rgba(26,21,18,0.12)"); bg.setAttribute("stroke-width", "8");
+          bg.setAttribute("class", "ring-bg-circle");
+          bg.setAttribute("fill", "none"); bg.setAttribute("stroke-width", "8");
           const fg = document.createElementNS(svgNS, "circle");
           fg.setAttribute("cx", "44"); fg.setAttribute("cy", "44"); fg.setAttribute("r", "36");
           fg.setAttribute("fill", "none"); fg.setAttribute("stroke", "#d95f3b"); fg.setAttribute("stroke-width", "8");
@@ -538,6 +590,35 @@
           ]);
         })
       );
+    }
+
+    // Upcoming Event Reminders (next 14 days)
+    const remCard = $("remindersCard");
+    const remList = $("remindersList");
+    const reminders = (state.overview && state.overview.reminders) || [];
+    if (remCard && remList) {
+      if (!reminders.length) {
+        remCard.hidden = true;
+      } else {
+        remCard.hidden = false;
+        remList.replaceChildren(
+          ...reminders.map((r) => {
+            const whenTxt = r.days_until === 0 ? "Today" : r.days_until === 1 ? "Tomorrow" : `In ${r.days_until} days`;
+            const wa = buildWhatsAppHref(r);
+            return el("div", { className: "payment-item" }, [
+              el("div", null, [
+                el("strong", { textContent: `${r.event_type} — ${r.client_name} (${whenTxt})` }),
+                el("div", { style: "font-size:0.78rem;color:var(--ink-muted);", textContent: `${r.event_date} · ${r.venue} · Balance ${formatMoney(r.balance_due)}` }),
+              ]),
+              el("div", { className: "action-row" }, [
+                el("a", { href: `/api/admin/bookings/${r.id}/event.ics`, className: "btn btn-sm", textContent: "Add Reminder (.ics)" }),
+                buildGoogleCalHref(r) ? el("a", { href: buildGoogleCalHref(r), target: "_blank", rel: "noopener noreferrer", className: "btn btn-sm", textContent: "Google Cal" }) : null,
+                wa ? el("a", { href: wa, target: "_blank", rel: "noopener noreferrer", className: "btn btn-sm btn-whatsapp", textContent: "WhatsApp" }) : null,
+              ]),
+            ]);
+          })
+        );
+      }
     }
 
     const recent = (state.overview.bookings || []).slice(0, 5);
@@ -595,11 +676,22 @@
     wrap.replaceChildren(buildBookingsTable(list));
   }
 
+  function buildGoogleCalHref(b) {
+    const cleanDate = String(b.event_date || "").replace(/-/g, "");
+    if (cleanDate.length !== 8) return "";
+    const text = encodeURIComponent(`${b.event_type} - ${b.client_name} (${b.reference_code})`);
+    const details = encodeURIComponent(`Client: ${b.client_name} | Mobile: ${b.client_phone || ""} | Venue: ${b.venue}`);
+    const loc = encodeURIComponent(b.venue || "");
+    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${text}&dates=${cleanDate}/${cleanDate}&details=${details}&location=${loc}`;
+  }
+
   function buildWhatsAppHref(b) {
     const digits = String(b.client_phone || "").replace(/\D/g, "");
     if (digits.length < 10) return "";
     const normalized = digits.length === 10 ? `91${digits}` : digits;
-    const msg = `Hi ${b.client_name}, regarding your ${b.event_type} booking (${b.reference_code}) on ${b.event_date} at ${b.venue}.`;
+    const msg = b.status === "confirmed"
+      ? `Hello ${b.client_name}, your booking (${b.reference_code}) for ${b.event_type} on ${b.event_date} at ${b.venue} is CONFIRMED.`
+      : `Hi ${b.client_name}, regarding your ${b.event_type} booking (${b.reference_code}) on ${b.event_date} at ${b.venue}.`;
     return `https://wa.me/${normalized}?text=${encodeURIComponent(msg)}`;
   }
 
@@ -723,8 +815,19 @@
 
   async function quickUpdateStatus(bookingId, status) {
     try {
-      await api(`/api/admin/bookings/${bookingId}`, { method: "PATCH", body: { status } });
-      showToast(`Booking marked ${status}.`);
+      const res = await api(`/api/admin/bookings/${bookingId}`, { method: "PATCH", body: { status } });
+      if (status === "confirmed" && res && res.notifications) {
+        const n = res.notifications;
+        const parts = ["Booking confirmed."];
+        if (n.client_email_sent) parts.push("Confirmation email sent to client.");
+        if (n.client_whatsapp_sent) parts.push("WhatsApp confirmation sent.");
+        if (!n.client_email_sent && !n.client_whatsapp_sent) {
+          parts.push("Tap WhatsApp button to notify client directly.");
+        }
+        showToast(parts.join(" "));
+      } else {
+        showToast(`Booking marked ${status}.`);
+      }
       await loadOverview();
     } catch (err) {
       showToast(err.message);
@@ -738,11 +841,23 @@
     const renderContent = () => {
       wrap.replaceChildren();
       const topActions = el("div", { style: "display:flex;flex-wrap:wrap;gap:0.5rem;" }, [
-        el("a", { href: `/api/admin/bookings/${current.id}/quotation.pdf`, className: "btn btn-sm", textContent: "Download Quotation PDF" }),
+        el("a", { href: `/api/admin/bookings/${current.id}/quotation.pdf`, className: "btn btn-sm", textContent: "Quotation PDF" }),
+        el("a", { href: `/api/admin/bookings/${current.id}/receipt.pdf`, className: "btn btn-sm", textContent: "Receipt PDF" }),
+        el("a", { href: `/api/admin/bookings/${current.id}/event.ics`, className: "btn btn-sm", textContent: "Calendar Reminder (.ics)" }),
       ]);
+      const gCal = buildGoogleCalHref(current);
+      if (gCal) {
+        topActions.appendChild(el("a", { href: gCal, target: "_blank", rel: "noopener noreferrer", className: "btn btn-sm", textContent: "Google Calendar" }));
+      }
       const waHref = buildWhatsAppHref(current);
       if (waHref) {
-        topActions.appendChild(el("a", { href: waHref, target: "_blank", rel: "noopener noreferrer", className: "btn btn-sm btn-whatsapp", textContent: "Message on WhatsApp" }));
+        topActions.appendChild(el("a", { href: waHref, target: "_blank", rel: "noopener noreferrer", className: "btn btn-sm btn-whatsapp", textContent: "WhatsApp Client" }));
+        if (current.balance_due > 0) {
+          const digits = String(current.client_phone || "").replace(/\D/g, "");
+          const norm = digits.length === 10 ? `91${digits}` : digits;
+          const dueMsg = `Hi ${current.client_name}, friendly payment reminder for ${current.event_type} (${current.reference_code}). Remaining balance: ${formatMoney(current.balance_due)}.`;
+          topActions.appendChild(el("a", { href: `https://wa.me/${norm}?text=${encodeURIComponent(dueMsg)}`, target: "_blank", rel: "noopener noreferrer", className: "btn btn-sm btn-danger", textContent: "Payment Due Reminder" }));
+        }
       }
       if (current.reference_photo_url) {
         topActions.appendChild(el("a", { href: safeUrl(current.reference_photo_url), target: "_blank", rel: "noopener noreferrer", className: "btn btn-sm", textContent: "View Theme Photo" }));
@@ -765,6 +880,41 @@
         el("option", { value: "cancelled", textContent: "Cancelled", selected: current.status === "cancelled" }),
       ]);
       const totalInp = el("input", { className: "input", type: "number", step: "0.01", min: "0", value: String(current.total_amount || 0) });
+
+      // Quotation Line Items Editor
+      const qItems = Array.isArray(current.quotation_items) ? current.quotation_items.map((x) => Object.assign({}, x)) : [];
+      const qListWrap = el("div", { className: "form-stack", style: "gap:0.45rem;" });
+      const recalcQuoteTotal = () => {
+        if (qItems.length) {
+          const sum = qItems.reduce((acc, it) => acc + (Number(it.qty || 0) * Number(it.rate || 0)), 0);
+          totalInp.value = String(Math.round(sum * 100) / 100);
+        }
+      };
+      const renderQuoteItems = () => {
+        qListWrap.replaceChildren(
+          ...qItems.map((item, idx) => {
+            const dInp = el("input", { className: "input", placeholder: "Item description", value: item.description || "" });
+            const qtyInp = el("input", { className: "input", type: "number", min: "0", step: "1", value: String(item.qty || 1), placeholder: "Qty" });
+            const rateInp = el("input", { className: "input", type: "number", min: "0", step: "0.01", value: String(item.rate || 0), placeholder: "Rate" });
+            dInp.addEventListener("input", () => { item.description = dInp.value; });
+            qtyInp.addEventListener("input", () => { item.qty = parseFloat(qtyInp.value || "0"); recalcQuoteTotal(); });
+            rateInp.addEventListener("input", () => { item.rate = parseFloat(rateInp.value || "0"); recalcQuoteTotal(); });
+            return el("div", { className: "quote-item-row" }, [
+              dInp,
+              qtyInp,
+              rateInp,
+              el("button", { type: "button", className: "btn btn-sm btn-danger", textContent: "×", onclick: () => { qItems.splice(idx, 1); recalcQuoteTotal(); renderQuoteItems(); } }),
+            ]);
+          })
+        );
+      };
+      renderQuoteItems();
+      const addQuoteItemBtn = el("button", {
+        type: "button",
+        className: "btn btn-sm",
+        textContent: "+ Add Quotation Item",
+        onclick: () => { qItems.push({ description: "", qty: 1, rate: 0 }); renderQuoteItems(); },
+      });
       const clientNotesInp = el("textarea", { className: "textarea", maxlength: "800" });
       clientNotesInp.value = current.notes || "";
       const notesInp = el("textarea", { className: "textarea", placeholder: "Private owner notes…" });
@@ -790,6 +940,7 @@
                 notes: clientNotesInp.value.trim(),
                 status: statusSel.value,
                 total_amount: parseFloat(totalInp.value || "0"),
+                quotation_items: qItems.filter((it) => (it.description || "").trim()),
                 internal_notes: notesInp.value,
               },
             });
@@ -815,6 +966,13 @@
           el("div", { className: "field" }, [el("label", { className: "label", textContent: "Booking Status" }), statusSel]),
           el("div", { className: "field field-full" }, [el("label", { className: "label", textContent: `Total Quote (${state.currency})` }), totalInp]),
         ]),
+        el("div", { className: "field", style: "background:var(--bg-canvas);padding:0.85rem;border-radius:0.85rem;" }, [
+          el("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:0.45rem;" }, [
+            el("label", { className: "label", textContent: "Quotation Items" }),
+            addQuoteItemBtn,
+          ]),
+          qListWrap,
+        ]),
         el("div", { className: "field" }, [el("label", { className: "label", textContent: "Client Notes" }), clientNotesInp]),
         el("div", { className: "field" }, [el("label", { className: "label", textContent: "Internal Owner Notes" }), notesInp]),
         el("div", { style: "display:flex;justify-content:space-between;flex-wrap:wrap;gap:0.5rem;" }, [
@@ -823,16 +981,17 @@
             type: "button",
             className: "btn btn-danger btn-sm",
             textContent: "Delete Booking",
-            onclick: async () => {
-              if (!window.confirm(`Permanently delete ${current.reference_code}?`)) return;
-              try {
-                await api(`/api/admin/bookings/${current.id}`, { method: "DELETE" });
-                closeModal();
-                showToast("Booking deleted.");
-                await loadOverview();
-              } catch (err) {
-                showToast(err.message);
-              }
+            onclick: () => {
+              confirmTypeDelete(current.reference_code, async () => {
+                try {
+                  await api(`/api/admin/bookings/${current.id}`, { method: "DELETE" });
+                  closeModal();
+                  showToast("Booking deleted.");
+                  await loadOverview();
+                } catch (err) {
+                  showToast(err.message);
+                }
+              });
             },
           }),
         ]),
@@ -842,10 +1001,21 @@
       // Payment Ledger
       const divider = el("hr", { style: "border:0;border-top:1px solid var(--hairline);margin:0.4rem 0;" });
       wrap.appendChild(divider);
+      // Full Payment Tracker Summary Grid
+      const advStatus = current.paid_amount > 0 ? "Advance Received" : "Advance Pending";
+      const fullStatus = current.total_amount > 0 && current.balance_due <= 0 ? "Full Payment Received" : (current.paid_amount > 0 ? "Partially Paid" : "Unpaid");
+      wrap.appendChild(
+        el("div", { className: "form-grid-2", style: "gap:0.65rem;" }, [
+          el("div", { className: "payment-item" }, [el("span", { textContent: "Total Quotation" }), el("strong", { textContent: formatMoney(current.total_amount) })]),
+          el("div", { className: "payment-item" }, [el("span", { textContent: "Total Received" }), el("strong", { textContent: formatMoney(current.paid_amount) })]),
+          el("div", { className: "payment-item" }, [el("span", { textContent: "Remaining Balance" }), el("strong", { textContent: formatMoney(current.balance_due) })]),
+          el("div", { className: "payment-item" }, [el("span", { textContent: advStatus }), el("span", { className: `badge badge-${current.payment_status}`, textContent: fullStatus })]),
+        ])
+      );
       wrap.appendChild(
         el("div", { style: "display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;" }, [
-          el("h3", { className: "font-display", style: "font-size:1.35rem;margin:0;", textContent: "Payment Tracker" }),
-          el("span", { className: `badge badge-${current.payment_status}`, textContent: `Paid ${formatMoney(current.paid_amount)} · Due ${formatMoney(current.balance_due)}` }),
+          el("h3", { className: "font-display", style: "font-size:1.35rem;margin:0;", textContent: "Payment History" }),
+          el("a", { href: `/api/admin/bookings/${current.id}/receipt.pdf`, className: "btn btn-sm", textContent: "Receipt PDF" }),
         ])
       );
 
@@ -864,16 +1034,18 @@
                 type: "button",
                 className: "btn btn-sm btn-danger",
                 textContent: "Remove",
-                onclick: async () => {
-                  try {
-                    const res = await api(`/api/admin/bookings/${current.id}/payments/${p.id}`, { method: "DELETE" });
-                    current = res.booking;
-                    showToast("Payment entry removed.");
-                    await loadOverview();
-                    renderContent();
-                  } catch (err) {
-                    showToast(err.message);
-                  }
+                onclick: () => {
+                  confirmTypeDelete(`Payment ${formatMoney(p.amount)}`, async () => {
+                    try {
+                      const res = await api(`/api/admin/bookings/${current.id}/payments/${p.id}`, { method: "DELETE" });
+                      current = res.booking;
+                      showToast("Payment entry removed.");
+                      await loadOverview();
+                      renderContent();
+                    } catch (err) {
+                      showToast(err.message);
+                    }
+                  });
                 },
               }),
             ])
@@ -960,15 +1132,16 @@
                 type: "button",
                 className: "btn btn-sm btn-danger",
                 textContent: "Delete",
-                onclick: async () => {
-                  if (!window.confirm(`Delete event "${evt.title}"?`)) return;
-                  try {
-                    await api(`/api/admin/events/${evt.id}`, { method: "DELETE" });
-                    showToast("Event deleted.");
-                    await loadOverview();
-                  } catch (err) {
-                    showToast(err.message);
-                  }
+                onclick: () => {
+                  confirmTypeDelete(`Event: ${evt.title}`, async () => {
+                    try {
+                      await api(`/api/admin/events/${evt.id}`, { method: "DELETE" });
+                      showToast("Event deleted.");
+                      await loadOverview();
+                    } catch (err) {
+                      showToast(err.message);
+                    }
+                  });
                 },
               }),
             ]),
@@ -1154,15 +1327,16 @@
                 type: "button",
                 className: "btn btn-sm btn-danger",
                 textContent: "Delete",
-                onclick: async () => {
-                  if (!window.confirm(`Delete "${item.title}" from gallery?`)) return;
-                  try {
-                    await api(`/api/admin/gallery/${item.id}`, { method: "DELETE" });
-                    showToast("Media removed.");
-                    await loadOverview();
-                  } catch (err) {
-                    showToast(err.message);
-                  }
+                onclick: () => {
+                  confirmTypeDelete(`Gallery: ${item.title}`, async () => {
+                    try {
+                      await api(`/api/admin/gallery/${item.id}`, { method: "DELETE" });
+                      showToast("Media removed.");
+                      await loadOverview();
+                    } catch (err) {
+                      showToast(err.message);
+                    }
+                  });
                 },
               }),
             ]),
@@ -1270,25 +1444,41 @@
           el("div", { className: "card form-stack", style: "gap:0.65rem;" }, [
             el("div", { style: "display:flex;justify-content:space-between;gap:0.5rem;" }, [
               el("span", { className: "badge badge-unquoted", textContent: `${r.rating} / 5 · ${r.source}` }),
-              el("span", { className: `badge ${r.is_published ? "badge-confirmed" : "badge-cancelled"}`, textContent: r.is_published ? "Live" : "Hidden" }),
+              el("span", { className: `badge ${r.is_published ? "badge-confirmed" : "badge-pending"}`, textContent: r.is_published ? "Approved / Live" : "Pending Approval" }),
             ]),
             el("div", { style: "font-weight:700;", textContent: r.author_name }),
             el("div", { style: "font-size:0.86rem;color:var(--ink-body);font-style:italic;", textContent: `"${r.quote}"` }),
             el("div", { className: "action-row" }, [
+              el("button", {
+                type: "button",
+                className: `btn btn-sm ${r.is_published ? "" : "btn-confirm"}`,
+                textContent: r.is_published ? "Hide" : "Approve",
+                onclick: async () => {
+                  try {
+                    await api(`/api/admin/reviews/${r.id}`, {
+                      method: "PUT",
+                      body: Object.assign({}, r, { is_published: !r.is_published }),
+                    });
+                    showToast(r.is_published ? "Review hidden." : "Review approved & live!");
+                    await loadOverview();
+                  } catch (err) { showToast(err.message); }
+                },
+              }),
               el("button", { type: "button", className: "btn btn-sm", textContent: "Edit", onclick: () => openReviewModal(r) }),
               el("button", {
                 type: "button",
                 className: "btn btn-sm btn-danger",
                 textContent: "Delete",
-                onclick: async () => {
-                  if (!window.confirm(`Delete review by ${r.author_name}?`)) return;
-                  try {
-                    await api(`/api/admin/reviews/${r.id}`, { method: "DELETE" });
-                    showToast("Review deleted.");
-                    await loadOverview();
-                  } catch (err) {
-                    showToast(err.message);
-                  }
+                onclick: () => {
+                  confirmTypeDelete(`Review by ${r.author_name}`, async () => {
+                    try {
+                      await api(`/api/admin/reviews/${r.id}`, { method: "DELETE" });
+                      showToast("Review deleted.");
+                      await loadOverview();
+                    } catch (err) {
+                      showToast(err.message);
+                    }
+                  });
                 },
               }),
             ]),
@@ -1468,7 +1658,98 @@
     }
   });
 
-  // Security & Account
+  // Weekly / Monthly / Yearly Reports
+  let currentReportPeriod = "monthly";
+  let lastReportData = null;
+
+  async function loadReport(period) {
+    currentReportPeriod = period || "monthly";
+    try {
+      const data = await api(`/api/admin/reports?period=${encodeURIComponent(currentReportPeriod)}`);
+      lastReportData = data;
+      if ($("reportSummaryLabel")) $("reportSummaryLabel").textContent = data.label;
+      if ($("reportKpiGrid")) {
+        const cards = [
+          { lbl: "Total Bookings", val: String(data.total_bookings), sub: `${data.confirmed_count} confirmed · ${data.pending_count} pending` },
+          { lbl: "Total Quotation", val: formatMoney(data.total_quoted), sub: `${data.cancelled_count} cancelled excluded` },
+          { lbl: "Amount Collected", val: formatMoney(data.total_collected), sub: `${(data.payments || []).length} payment(s)` },
+          { lbl: "Remaining Balance", val: formatMoney(data.remaining_balance), sub: "Active period balance" },
+        ];
+        $("reportKpiGrid").replaceChildren(
+          ...cards.map((c) =>
+            el("div", { className: "bezel-card" }, [
+              el("div", { className: "card" }, [
+                el("div", { className: "kpi-label", textContent: c.lbl }),
+                el("div", { className: "kpi-value", textContent: c.val }),
+                el("div", { className: "kpi-sub", textContent: c.sub }),
+              ]),
+            ])
+          )
+        );
+      }
+      if ($("reportTopEvents")) {
+        const top = data.top_events || [];
+        if (!top.length) {
+          $("reportTopEvents").replaceChildren(el("div", { className: "empty-state", textContent: "No bookings in this period yet." }));
+        } else {
+          const maxCnt = Math.max(1, ...top.map((t) => t.count));
+          $("reportTopEvents").replaceChildren(
+            ...top.map((t) =>
+              el("div", { className: "field" }, [
+                el("div", { style: "display:flex;justify-content:space-between;font-size:0.86rem;" }, [
+                  el("strong", { textContent: t.event_type }),
+                  el("span", { textContent: `${t.count} booking(s)` }),
+                ]),
+                el("div", { className: "progress-track" }, [
+                  el("div", { className: "progress-fill", style: `width:${Math.round((t.count / maxCnt) * 100)}%;background:#d95f3b;` }),
+                ]),
+              ])
+            )
+          );
+        }
+      }
+      if ($("reportBookingsWrap")) {
+        const bks = data.bookings || [];
+        $("reportBookingsWrap").replaceChildren(bks.length ? buildBookingsTable(bks) : el("div", { className: "empty-state", textContent: "No bookings in this period." }));
+      }
+    } catch (err) {
+      if (err.message !== "Unauthorized") showToast(err.message);
+    }
+  }
+
+  if ($("reportPeriodBtns")) {
+    $("reportPeriodBtns").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip-btn");
+      if (!btn) return;
+      $("reportPeriodBtns").querySelectorAll(".chip-btn").forEach((c) => c.classList.toggle("is-active", c === btn));
+      loadReport(btn.dataset.period);
+    });
+  }
+
+  if ($("exportReportCsvBtn")) {
+    $("exportReportCsvBtn").addEventListener("click", () => {
+      if (!lastReportData || !(lastReportData.bookings || []).length) {
+        showToast("No report bookings to export.");
+        return;
+      }
+      const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const header = ["Reference", "Client", "Mobile", "Email", "Event", "Date", "Venue", "Status", "Total Quote", "Received", "Balance"];
+      const rows = lastReportData.bookings.map((b) =>
+        [b.reference_code, b.client_name, b.client_phone, b.client_email, b.event_type, b.event_date, b.venue, b.status, b.total_amount, b.paid_amount, b.balance_due].map(esc).join(",")
+      );
+      const csv = [header.join(","), ...rows].join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `different-event-report-${currentReportPeriod}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Report CSV downloaded.");
+    });
+  }
+
+  // Delete payment with safe type-"delete" confirmation
   function renderSecurity() {
     const acc = state.overview.account || {};
     $("acc_owner_id").value = acc.owner_id || "";

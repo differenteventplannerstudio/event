@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Our Events — {{ settings.brand_name }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/client.css?v=u11">
+</head>
+<body>
+  <div class="grain-overlay" aria-hidden="true"></div>
+
+  <nav class="right-rail-nav" aria-label="Site navigation">
+    <a href="/" class="rail-btn" aria-label="Home">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      <span class="rail-label">Home</span>
+    </a>
+    <a href="/events" class="rail-btn is-active" aria-label="Our Events">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.3L20.5 9l-4.2 4.1 1 5.9L12 16.2 6.7 19l1-5.9L3.5 9l5.9-.7z"/></svg>
+      <span class="rail-label">Our Events</span>
+    </a>
+    <a href="/#gallery" class="rail-btn" aria-label="Visual Gallery">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+      <span class="rail-label">Visual Gallery</span>
+    </a>
+    <a href="/#reviews" class="rail-btn" aria-label="Reviews">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span class="rail-label">Reviews</span>
+    </a>
+    <a href="/about" class="rail-btn" aria-label="About Us">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+      <span class="rail-label">About Us</span>
+    </a>
+    <span class="rail-divider" aria-hidden="true"></span>
+    <button type="button" class="rail-btn" id="themeToggleBtn" aria-label="Toggle dark mode">
+      <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <span class="rail-label" id="themeToggleLabel">Dark Mode</span>
+    </button>
+  </nav>
+
+  <main>
+    <section class="section-pad" style="padding-top: 4rem;">
+      <div class="container">
+        <div class="section-header-row">
+          <div>
+            <a href="/" class="btn-text-link" style="margin-bottom: 0.75rem;">&larr; Back to Home</a>
+            <h1 class="section-heading">Our Events ({{ events | length }})</h1>
+          </div>
+          <div class="filter-group" id="eventFilters" role="tablist">
+            <button type="button" class="filter-pill is-active" data-filter="all">All</button>
+          </div>
+        </div>
+
+        <div class="events-stack" id="eventsGrid">
+          {% for evt in events %}
+          <article class="bezel event-card" data-category="{{ evt.category }}" data-event-id="{{ evt.id }}">
+            <div class="bezel-inner event-card-inner">
+              <div class="event-slider" data-slider-for="{{ evt.id }}">
+                <div class="event-slider-track">
+                  {% for p_url in evt.photos %}
+                  <div class="event-slide {% if loop.first %}is-active{% endif %}">
+                    <img src="{{ p_url }}" alt="{{ evt.title }} photo {{ loop.index }}" loading="lazy">
+                  </div>
+                  {% endfor %}
+                  {% if not evt.photos %}
+                  <div class="event-slide is-active">
+                    <img src="{{ evt.cover_url or '/static/images/event-wedding.jpg' }}" alt="{{ evt.title }}" loading="lazy">
+                  </div>
+                  {% endif %}
+                  {% if evt.embed_video_url %}
+                  <div class="event-slide event-slide-video">
+                    <iframe src="{{ evt.embed_video_url }}" title="{{ evt.title }} video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+                  </div>
+                  {% elif evt.video_url %}
+                  <div class="event-slide event-slide-video">
+                    <video src="{{ evt.video_url }}" controls playsinline preload="metadata"></video>
+                  </div>
+                  {% endif %}
+                </div>
+                {% set total_slides = (evt.photos | length or 1) + (1 if evt.video_url else 0) %}
+                {% if total_slides > 1 %}
+                <button type="button" class="slider-arrow slider-prev" aria-label="Previous slide">&lsaquo;</button>
+                <button type="button" class="slider-arrow slider-next" aria-label="Next slide">&rsaquo;</button>
+                <div class="slider-dots" aria-hidden="true">
+                  {% for _ in range(total_slides) %}
+                  <span class="slider-dot {% if loop.first %}is-active{% endif %}"></span>
+                  {% endfor %}
+                </div>
+                {% endif %}
+                <span class="event-category-badge">{{ evt.category }}</span>
+              </div>
+              <div class="event-body">
+                <h2 class="event-title">{{ evt.title }}</h2>
+                <div class="event-footer">
+                  <div>
+                    <span class="event-price-label">Starting From</span>
+                    <span class="event-price">{{ settings.currency_symbol }}{{ "{:,.0f}".format(evt.starting_price) }}</span>
+                  </div>
+                  <div class="event-btn-pair">
+                    <button type="button" class="btn-outline-pill js-event-detail-btn" data-event-id="{{ evt.id }}">View Details</button>
+                    <button type="button" class="btn-island btn-island-sm js-inquire-event" data-event-title="{{ evt.title }}">
+                      <span>Book Now</span>
+                      <span class="btn-icon-wrap" aria-hidden="true">&nearr;</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-bottom" style="padding-top: 0;">
+        <span>&copy; 2026 {{ settings.brand_name }}. All rights reserved.</span>
+        <div class="footer-legal-links">
+          <a href="/">Home</a>
+          <a href="/about">About Us</a>
+          <a href="/terms">Terms</a>
+          <a href="/cancellation">Cancellation</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <div class="ui-modal-backdrop" id="eventDetailModal" hidden role="dialog" aria-modal="true">
+    <div class="ui-modal-card">
+      <div class="ui-modal-head">
+        <h2 class="font-display" id="eventDetailTitle" style="margin:0;font-size:1.85rem;"></h2>
+        <button type="button" class="ui-modal-close" data-close-modal="eventDetailModal" aria-label="Close">&times;</button>
+      </div>
+      <div id="eventDetailBody" style="display:grid;gap:1rem;"></div>
+    </div>
+  </div>
+
+  <!-- Booking Form Popup Modal (opens directly on /events without redirecting) -->
+  <div class="ui-modal-backdrop" id="bookingPopupModal" hidden role="dialog" aria-modal="true" aria-labelledby="bookingPopupTitle">
+    <div class="ui-modal-card">
+      <div class="ui-modal-head">
+        <h2 class="font-display" id="bookingPopupTitle" style="margin:0;font-size:1.85rem;">Book Your Event</h2>
+        <button type="button" class="ui-modal-close" data-close-modal="bookingPopupModal" aria-label="Close">&times;</button>
+      </div>
+      <div id="popupBookingMount">
+        <form class="js-booking-form" id="bookingForm" novalidate enctype="multipart/form-data">
+          <div class="honeypot-wrap" aria-hidden="true">
+            <input type="text" name="website" tabindex="-1" autocomplete="off">
+          </div>
+          <div class="form-grid">
+            <div class="field-group field-full">
+              <label for="client_name" class="field-label">Full Name *</label>
+              <input type="text" id="client_name" name="name" class="field-input" placeholder="e.g. Riya Sharma" required>
+              <span class="field-error" data-error-for="name"></span>
+            </div>
+            <div class="field-group">
+              <label for="client_phone" class="field-label">Mobile Number (10 digits) *</label>
+              <input type="tel" id="client_phone" name="phone" class="field-input" placeholder="9000012345" maxlength="15" inputmode="numeric" required>
+              <span class="field-error" data-error-for="phone"></span>
+            </div>
+            <div class="field-group">
+              <label for="client_email" class="field-label">Email Address (optional)</label>
+              <input type="email" id="client_email" name="email" class="field-input" placeholder="you@example.com">
+              <span class="field-error" data-error-for="email"></span>
+            </div>
+            <div class="field-group">
+              <label for="city" class="field-label">City</label>
+              <input type="text" id="city" name="city" class="field-input" placeholder="e.g. Ahmedabad, Surat">
+            </div>
+            <div class="field-group">
+              <label for="event_type" class="field-label">Event Type *</label>
+              <select id="event_type" name="event_type" class="field-select" required>
+                <option value="">Select an event type</option>
+                {% for evt in events %}
+                <option value="{{ evt.title }}">{{ evt.title }}</option>
+                {% endfor %}
+              </select>
+              <span class="field-error" data-error-for="event_type"></span>
+            </div>
+            <div class="field-group">
+              <label for="event_date" class="field-label">Event Date *</label>
+              <input type="date" id="event_date" name="event_date" class="field-input" required>
+              <span class="field-error" data-error-for="event_date"></span>
+            </div>
+            <div class="field-group">
+              <label for="venue" class="field-label">Venue *</label>
+              <input type="text" id="venue" name="venue" class="field-input" placeholder="Venue / Hall / Lawn" required>
+              <span class="field-error" data-error-for="venue"></span>
+            </div>
+            <div class="field-group">
+              <label for="budget" class="field-label">Estimated Budget</label>
+              <input type="text" id="budget" name="budget" class="field-input" placeholder="e.g. ₹75,000">
+            </div>
+            <div class="field-group field-full">
+              <label for="notes" class="field-label">Notes</label>
+              <textarea id="notes" name="notes" class="field-textarea" maxlength="800"></textarea>
+            </div>
+            <div class="field-group field-full">
+              <label for="theme_photo" class="field-label">Theme Reference Photo (optional · max 4 MB)</label>
+              <input type="file" id="theme_photo" name="theme_photo" accept=".jpg,.jpeg,.png,.webp,.gif">
+            </div>
+          </div>
+          <div class="form-alert form-alert-error js-form-alert" role="alert" hidden></div>
+          <div style="margin-top: 1.25rem; display: flex; justify-content: flex-end;">
+            <button type="submit" class="btn-island js-submit-btn"><span>Request Availability</span></button>
+          </div>
+        </form>
+        <div class="booking-success-card js-booking-success" hidden aria-live="polite">
+          <h3 class="font-display" style="font-size: 1.9rem; margin: 0;">Inquiry Received</h3>
+          <p class="js-success-msg" style="margin: 0; color: var(--ink-muted);"></p>
+          <span class="ref-code-pill js-ref-code"></span>
+          <p class="js-success-summary" style="margin: 0; font-size: 0.88rem;"></p>
+          <a href="#" target="_blank" rel="noopener noreferrer" class="btn-island btn-whatsapp-solid js-wa-order-link" hidden><span>Send Order on WhatsApp</span></a>
+          <button type="button" class="btn-outline-pill js-new-booking-btn">Submit Another</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="application/json" id="eventsData">{{ events | tojson }}</script>
+  <script type="application/json" id="siteMeta">{{ {"brand_name": settings.brand_name, "currency_symbol": settings.currency_symbol, "whatsapp_url": settings.contact_whatsapp, "google_meet_url": settings.google_meet_url} | tojson }}</script>
+  <script src="/static/js/client.js?v=u4" defer></script>
+</body>
+</html>

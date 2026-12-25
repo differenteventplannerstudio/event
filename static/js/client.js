@@ -1,41 +1,32 @@
 /* ==========================================================================
-   Different Event Planner — Client Interactions (Loads live data from GET /site)
-   Safe DOM construction only (zero innerHTML with user/server strings)
+   Different Event Planner — Client JS (Sliders, Popups, Reviews, Chatbot, Dark Mode)
+   Safe DOM only (zero innerHTML with user strings)
    ========================================================================== */
 (function () {
   "use strict";
 
   document.documentElement.classList.add("js-ready");
 
-  let eventsList = [];
-  let galleryItems = [];
-  let activeEventsExpanded = false;
-  let activeEventFilter = "all";
-  let currencySymbol = "₹";
-
-  const parseSeed = (id) => {
-    const node = document.getElementById(id);
-    if (!node) return [];
-    try {
-      const parsed = JSON.parse(node.textContent || "[]");
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (_e) {
-      return [];
-    }
+  const parseJson = (id, fallback) => {
+    const n = document.getElementById(id);
+    if (!n) return fallback;
+    try { return JSON.parse(n.textContent || ""); } catch (_e) { return fallback; }
   };
-  eventsList = parseSeed("eventsData");
-  galleryItems = parseSeed("galleryData");
 
-  const safeMediaUrl = (url) => {
+  let eventsList = parseJson("eventsData", []);
+  let galleryItems = parseJson("galleryData", []);
+  const siteMeta = parseJson("siteMeta", { brand_name: "Different Event Planner", currency_symbol: "₹", whatsapp_url: "https://wa.me/919157193357", google_meet_url: "https://calendar.google.com/" });
+  let expandedEvents = false;
+  let activeEventFilter = "all";
+
+  const safeUrl = (url) => {
     if (!url || typeof url !== "string") return "";
-    const trimmed = url.trim();
-    if (trimmed.startsWith("/static/") || trimmed.startsWith("/media/")) return trimmed;
+    const s = url.trim();
+    if (s.startsWith("/static/") || s.startsWith("/media/")) return s;
     try {
-      const u = new URL(trimmed, window.location.origin);
+      const u = new URL(s, window.location.origin);
       if (u.protocol === "https:" || u.protocol === "http:") return u.href;
-    } catch (_err) {
-      return "";
-    }
+    } catch (_e) { return ""; }
     return "";
   };
 
@@ -46,7 +37,6 @@
         if (v === undefined || v === null || v === false) return;
         if (k === "className") node.className = v;
         else if (k === "textContent") node.textContent = v;
-        else if (k === "dataset") Object.entries(v).forEach(([dk, dv]) => { node.dataset[dk] = dv; });
         else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v);
         else if (v === true) node.setAttribute(k, "");
         else node.setAttribute(k, String(v));
@@ -61,676 +51,429 @@
     return node;
   }
 
-  // 1. Scroll Reveal
-  const observeReveals = () => {
-    const revealEls = document.querySelectorAll(".reveal:not(.is-visible)");
-    if ("IntersectionObserver" in window && revealEls.length) {
-      const io = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-              entry.target.classList.add("is-visible");
-              io.unobserve(entry.target);
-            }
-          });
-        },
-        { threshold: 0.08, rootMargin: "0px 0px -30px 0px" }
-      );
-      revealEls.forEach((node) => io.observe(node));
-    } else {
-      revealEls.forEach((node) => node.classList.add("is-visible"));
-    }
+  // 1. Dark Mode Toggle (persisted in localStorage)
+  const root = document.documentElement;
+  const savedTheme = localStorage.getItem("dep_theme") || "light";
+  root.setAttribute("data-theme", savedTheme);
+  const themeBtn = document.getElementById("themeToggleBtn");
+  const themeLbl = document.getElementById("themeToggleLabel");
+  const syncThemeLabel = () => {
+    if (themeLbl) themeLbl.textContent = root.getAttribute("data-theme") === "dark" ? "Light Mode" : "Dark Mode";
   };
-  observeReveals();
-
-  // 2. Mobile Menu
-  const menuToggle = document.getElementById("menuToggle");
-  const mobileMenu = document.getElementById("mobileMenu");
-  if (menuToggle && mobileMenu) {
-    const setMenuOpen = (open) => {
-      menuToggle.setAttribute("aria-expanded", String(open));
-      menuToggle.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
-      mobileMenu.classList.toggle("is-open", open);
-      mobileMenu.setAttribute("aria-hidden", String(!open));
-      document.body.style.overflow = open ? "hidden" : "";
-    };
-    menuToggle.addEventListener("click", () => {
-      setMenuOpen(menuToggle.getAttribute("aria-expanded") !== "true");
-    });
-    mobileMenu.querySelectorAll("a").forEach((link) => {
-      link.addEventListener("click", () => setMenuOpen(false));
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && mobileMenu.classList.contains("is-open")) {
-        setMenuOpen(false);
-        menuToggle.focus();
-      }
+  syncThemeLabel();
+  if (themeBtn) {
+    themeBtn.addEventListener("click", () => {
+      const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      localStorage.setItem("dep_theme", next);
+      syncThemeLabel();
     });
   }
 
-  // 2b. Portfolio Squircle Dropdown & Recessed Pill Search
-  const dropBtn = document.getElementById("portfolioDropdownBtn");
-  const dropMenu = document.getElementById("portfolioDropdownMenu");
-  if (dropBtn && dropMenu) {
-    const setDrop = (open) => {
-      dropBtn.setAttribute("aria-expanded", String(open));
-      dropMenu.classList.toggle("is-open", open);
-      dropMenu.setAttribute("aria-hidden", String(!open));
-    };
-    dropBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      setDrop(dropBtn.getAttribute("aria-expanded") !== "true");
-    });
-    dropMenu.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => setDrop(false)));
-    document.addEventListener("click", (e) => {
-      if (!dropMenu.contains(e.target) && e.target !== dropBtn) setDrop(false);
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") setDrop(false);
-    });
-  }
-
-  const navSearchForm = document.getElementById("navSearchForm");
-  const navSearchInput = document.getElementById("navSearchInput");
-  if (navSearchForm && navSearchInput) {
-    navSearchForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const q = navSearchInput.value.trim().toLowerCase();
-      activeEventsExpanded = true;
-      activeEventFilter = "all";
-      const cards = Array.from(document.querySelectorAll("#eventsGrid .event-card"));
-      cards.forEach((card) => {
-        const text = (card.textContent || "").toLowerCase();
-        const show = !q || text.includes(q);
-        card.hidden = !show;
-        card.classList.toggle("is-collapsed-extra", false);
-        if (show) card.classList.add("is-visible");
+  // 2. Scroll Reveal
+  const revealEls = document.querySelectorAll(".reveal");
+  if ("IntersectionObserver" in window && revealEls.length) {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) { entry.target.classList.add("is-visible"); io.unobserve(entry.target); }
       });
-      const eventsSec = document.getElementById("events");
-      if (eventsSec) eventsSec.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
+    }, { threshold: 0.08 });
+    revealEls.forEach((n) => io.observe(n));
+  } else {
+    revealEls.forEach((n) => n.classList.add("is-visible"));
   }
 
-  // 2c. Free Email OTP Confirmation inside Booking Form (Phone OTP removed)
-  const emailOtpField = document.getElementById("client_email");
-  const sendOtpBtn = document.getElementById("sendOtpBtn");
-  const otpVerifyBox = document.getElementById("otpVerifyBox");
-  const otpCodeInput = document.getElementById("otp_code_input");
-  const verifyOtpBtn = document.getElementById("verifyOtpBtn");
-  const otpStatusText = document.getElementById("otpStatusText");
-  const otpTokenHidden = document.getElementById("otp_token");
-  const verifiedBadge = document.getElementById("emailVerifiedBadge");
-
-  if (emailOtpField) {
-    emailOtpField.addEventListener("input", () => {
-      if (otpTokenHidden && otpTokenHidden.value) {
-        otpTokenHidden.value = "";
-        if (verifiedBadge) verifiedBadge.hidden = true;
-      }
-    });
-  }
-
-  if (sendOtpBtn && emailOtpField && otpVerifyBox) {
-    sendOtpBtn.addEventListener("click", async () => {
-      const email = (emailOtpField.value || "").trim().toLowerCase();
-      if (!email || !email.includes("@") || !email.includes(".")) {
-        if (otpStatusText) otpStatusText.textContent = "Enter a valid email address first.";
-        otpVerifyBox.hidden = false;
-        return;
-      }
-      sendOtpBtn.disabled = true;
-      sendOtpBtn.textContent = "Sending…";
-      try {
-        const res = await fetch("/api/otp/send", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email }),
-        });
-        const data = await res.json().catch(() => ({}));
-        otpVerifyBox.hidden = false;
-        if (!res.ok) {
-          if (otpStatusText) otpStatusText.textContent = data.error || "Could not send OTP.";
-          return;
-        }
-        let msg = data.message || "OTP sent.";
-        if (data.dev_otp) {
-          msg += ` (Local test OTP: ${data.dev_otp})`;
-        }
-        if (otpStatusText) otpStatusText.textContent = msg;
-        if (otpCodeInput) otpCodeInput.focus();
-      } catch (_err) {
-        otpVerifyBox.hidden = false;
-        if (otpStatusText) otpStatusText.textContent = "Network error sending OTP.";
-      } finally {
-        sendOtpBtn.disabled = false;
-        sendOtpBtn.textContent = "Resend OTP";
-      }
-    });
-  }
-
-  if (verifyOtpBtn && otpCodeInput && emailOtpField) {
-    verifyOtpBtn.addEventListener("click", async () => {
-      const email = (emailOtpField.value || "").trim().toLowerCase();
-      const code = (otpCodeInput.value || "").replace(/\D/g, "");
-      if (!email || code.length !== 6) {
-        if (otpStatusText) otpStatusText.textContent = "Enter the 6-digit OTP code.";
-        return;
-      }
-      verifyOtpBtn.disabled = true;
-      try {
-        const res = await fetch("/api/otp/verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, otp: code }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          if (otpStatusText) otpStatusText.textContent = data.error || "Invalid OTP.";
-          return;
-        }
-        if (otpTokenHidden) otpTokenHidden.value = data.verification_token || "";
-        if (verifiedBadge) verifiedBadge.hidden = false;
-        if (otpStatusText) otpStatusText.textContent = "Email verified.";
-        otpVerifyBox.hidden = true;
-      } catch (_err) {
-        if (otpStatusText) otpStatusText.textContent = "Network error verifying OTP.";
-      } finally {
-        verifyOtpBtn.disabled = false;
-      }
-    });
-  }
-
-  // 3. Lightbox (shared for Gallery & Event multi-photo/video viewer)
-  const lightbox = document.getElementById("galleryLightbox");
-  const lbMedia = document.getElementById("lightboxMedia");
-  const lbTag = document.getElementById("lightboxTag");
-  const lbTitle = document.getElementById("lightboxTitle");
-  const lbCaption = document.getElementById("lightboxCaption");
-  const lbPrev = document.getElementById("lightboxPrev");
-  const lbNext = document.getElementById("lightboxNext");
-  const lbClose = document.getElementById("lightboxClose");
-  let activeSlides = [];
-  let activeLbIndex = -1;
-  let lastTrigger = null;
-
-  const renderLightboxItem = (idx) => {
-    if (!activeSlides.length || !lbMedia) return;
-    activeLbIndex = ((idx % activeSlides.length) + activeSlides.length) % activeSlides.length;
-    const item = activeSlides[activeLbIndex];
-    lbMedia.replaceChildren();
-
-    if (item.media_type === "embed" && item.embed_url) {
-      const iframe = document.createElement("iframe");
-      iframe.src = safeMediaUrl(item.embed_url);
-      iframe.title = item.title || "Event video";
-      iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
-      iframe.allowFullscreen = true;
-      iframe.referrerPolicy = "strict-origin-when-cross-origin";
-      lbMedia.appendChild(iframe);
-    } else if (item.media_type === "video") {
-      const video = document.createElement("video");
-      video.src = safeMediaUrl(item.media_url);
-      video.controls = true;
-      video.playsInline = true;
-      video.preload = "metadata";
-      if (item.thumbnail_url) video.poster = safeMediaUrl(item.thumbnail_url);
-      lbMedia.appendChild(video);
-    } else {
-      const img = document.createElement("img");
-      img.src = safeMediaUrl(item.media_url);
-      img.alt = item.title || "Event photography";
-      lbMedia.appendChild(img);
-    }
-
-    if (lbTag) lbTag.textContent = item.event_tag || item.category || "";
-    if (lbTitle) lbTitle.textContent = item.title || "";
-    if (lbCaption) lbCaption.textContent = item.caption || (activeSlides.length > 1 ? `${activeLbIndex + 1} / ${activeSlides.length}` : "");
-  };
-
-  const openLightbox = (slides, idx, trigger) => {
-    if (!lightbox || !slides.length) return;
-    activeSlides = slides;
-    lastTrigger = trigger || null;
-    renderLightboxItem(idx);
-    lightbox.classList.add("is-open");
-    lightbox.setAttribute("aria-hidden", "false");
-    document.body.style.overflow = "hidden";
-    if (lbClose) lbClose.focus();
-  };
-
-  const closeLightbox = () => {
-    if (!lightbox) return;
-    lightbox.classList.remove("is-open");
-    lightbox.setAttribute("aria-hidden", "true");
-    if (lbMedia) lbMedia.replaceChildren();
-    document.body.style.overflow = "";
-    if (lastTrigger && typeof lastTrigger.focus === "function") lastTrigger.focus();
-  };
-
-  if (lbPrev) lbPrev.addEventListener("click", () => renderLightboxItem(activeLbIndex - 1));
-  if (lbNext) lbNext.addEventListener("click", () => renderLightboxItem(activeLbIndex + 1));
-  if (lbClose) lbClose.addEventListener("click", closeLightbox);
-  if (lightbox) {
-    lightbox.addEventListener("click", (e) => {
-      if (e.target === lightbox) closeLightbox();
-    });
-  }
-  document.addEventListener("keydown", (e) => {
-    if (!lightbox || !lightbox.classList.contains("is-open")) return;
-    if (e.key === "Escape") closeLightbox();
-    if (e.key === "ArrowLeft") renderLightboxItem(activeLbIndex - 1);
-    if (e.key === "ArrowRight") renderLightboxItem(activeLbIndex + 1);
+  // 3. Direct Photo & Video Sliders inside each Event Card
+  document.querySelectorAll(".event-slider").forEach((slider) => {
+    const slides = Array.from(slider.querySelectorAll(".event-slide"));
+    const dots = Array.from(slider.querySelectorAll(".slider-dot"));
+    if (slides.length <= 1) return;
+    let idx = 0;
+    const show = (nextIdx) => {
+      idx = (nextIdx + slides.length) % slides.length;
+      slides.forEach((s, i) => s.classList.toggle("is-active", i === idx));
+      dots.forEach((d, i) => d.classList.toggle("is-active", i === idx));
+    };
+    const prev = slider.querySelector(".slider-prev");
+    const next = slider.querySelector(".slider-next");
+    if (prev) prev.addEventListener("click", (e) => { e.stopPropagation(); show(idx - 1); });
+    if (next) next.addEventListener("click", (e) => { e.stopPropagation(); show(idx + 1); });
+    dots.forEach((d, i) => d.addEventListener("click", (e) => { e.stopPropagation(); show(i); }));
   });
 
-  // 4. Events Filtering + View All Events Expand/Collapse (first 5 by default)
-  const applyEventsVisibility = () => {
-    const cards = Array.from(document.querySelectorAll("#eventsGrid .event-card"));
-    let visibleCount = 0;
-    cards.forEach((card) => {
-      const catMatch = activeEventFilter === "all" || card.dataset.category === activeEventFilter;
-      if (!catMatch) {
-        card.hidden = true;
-        card.classList.remove("is-collapsed-extra");
-        return;
-      }
-      visibleCount += 1;
-      const shouldCollapse = activeEventFilter === "all" && !activeEventsExpanded && visibleCount > 5;
-      card.hidden = shouldCollapse;
-      card.classList.toggle("is-collapsed-extra", shouldCollapse);
-      if (!shouldCollapse) card.classList.add("is-visible");
-    });
+  // 4. Event Filters & View More toggle
+  const evtFilters = document.getElementById("eventFilters");
+  const evtCards = Array.from(document.querySelectorAll("#eventsGrid .event-card"));
+  const toggleBtn = document.getElementById("toggleAllEventsBtn");
+  const toggleLbl = document.getElementById("toggleAllEventsLabel");
 
-    const toggleWrap = document.getElementById("eventsToggleWrap");
-    const toggleBtn = document.getElementById("toggleAllEventsBtn");
-    const toggleLabel = document.getElementById("toggleAllEventsLabel");
-    if (toggleWrap && toggleBtn && toggleLabel) {
-      const showToggle = activeEventFilter === "all" && eventsList.length > 5;
-      toggleWrap.hidden = !showToggle;
-      toggleBtn.setAttribute("aria-expanded", String(activeEventsExpanded));
-      toggleLabel.textContent = activeEventsExpanded ? "Show Less Events" : `View All Events (${eventsList.length})`;
+  const applyEventVisibility = () => {
+    let count = 0;
+    evtCards.forEach((card) => {
+      const match = activeEventFilter === "all" || card.dataset.category === activeEventFilter;
+      if (!match) { card.hidden = true; return; }
+      count += 1;
+      const collapsed = activeEventFilter === "all" && !expandedEvents && count > 5 && Boolean(toggleBtn);
+      card.hidden = collapsed;
+      card.classList.toggle("is-collapsed-extra", collapsed);
+      if (!collapsed) card.classList.add("is-visible");
+    });
+    if (toggleBtn && toggleLbl) {
+      toggleBtn.setAttribute("aria-expanded", String(expandedEvents));
+      toggleLbl.textContent = expandedEvents ? "Show Less Events" : `View More Events (${evtCards.length})`;
     }
   };
 
-  const toggleAllBtn = document.getElementById("toggleAllEventsBtn");
-  if (toggleAllBtn) {
-    toggleAllBtn.addEventListener("click", () => {
-      activeEventsExpanded = !activeEventsExpanded;
-      applyEventsVisibility();
-      if (!activeEventsExpanded) {
-        const eventsSec = document.getElementById("events");
-        if (eventsSec) eventsSec.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+  if (evtFilters && evtCards.length) {
+    const cats = Array.from(new Set(evtCards.map((c) => c.dataset.category).filter(Boolean)));
+    cats.forEach((c) => {
+      const b = el("button", { type: "button", className: "filter-pill", textContent: c });
+      b.dataset.filter = c;
+      evtFilters.appendChild(b);
+    });
+    evtFilters.addEventListener("click", (e) => {
+      const btn = e.target.closest(".filter-pill");
+      if (!btn) return;
+      activeEventFilter = btn.dataset.filter;
+      evtFilters.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("is-active", p === btn));
+      applyEventVisibility();
     });
   }
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", () => { expandedEvents = !expandedEvents; applyEventVisibility(); });
+  }
+  applyEventVisibility();
 
-  const bindEventCardActions = () => {
-    const eventSelect = document.getElementById("event_type");
-    document.querySelectorAll(".js-inquire-event").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const title = btn.dataset.eventTitle || "";
-        if (eventSelect && title) eventSelect.value = title;
-        const bookingSection = document.getElementById("booking");
-        if (bookingSection) bookingSection.scrollIntoView({ behavior: "smooth", block: "start" });
-        setTimeout(() => {
-          const nameInput = document.getElementById("client_name");
-          if (nameInput) nameInput.focus({ preventScroll: true });
-        }, 500);
-      });
-    });
-
-    document.querySelectorAll(".js-preview-event-media").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const evtId = Number(btn.dataset.eventId);
-        const evt = eventsList.find((x) => Number(x.id) === evtId);
-        if (!evt) return;
-        const slides = (evt.photos || []).slice(0, 5).map((url, i) => ({
-          media_type: "image",
-          media_url: url,
-          title: evt.title,
-          event_tag: evt.category,
-          caption: `Photo ${i + 1}`,
-        }));
-        if (evt.embed_video_url) {
-          slides.push({
-            media_type: "embed",
-            embed_url: evt.embed_video_url,
-            media_url: evt.video_url,
-            title: `${evt.title} — Film`,
-            event_tag: "Event Video",
-            caption: evt.short_summary || "",
-          });
-        } else if (evt.video_url) {
-          slides.push({
-            media_type: "video",
-            media_url: evt.video_url,
-            thumbnail_url: evt.cover_url,
-            title: `${evt.title} — Film`,
-            event_tag: "Event Video",
-            caption: evt.short_summary || "",
-          });
-        }
-        if (slides.length) openLightbox(slides, 0, btn);
-      });
-    });
+  // 5. Generic Modal Open/Close
+  const openModal = (id) => {
+    const m = document.getElementById(id);
+    if (!m) return;
+    m.hidden = false;
+    document.body.style.overflow = "hidden";
   };
+  const closeModal = (id) => {
+    const m = document.getElementById(id);
+    if (!m) return;
+    m.hidden = true;
+    // Restore booking form to inline container when closing popup
+    if (id === "bookingPopupModal") {
+      const inline = document.getElementById("inlineBookingContainer");
+      const form = document.getElementById("bookingForm");
+      const success = document.querySelector(".js-booking-success");
+      if (inline && form) { inline.appendChild(form); if (success) inline.appendChild(success); }
+    }
+    document.body.style.overflow = "";
+  };
+  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
+  });
+  document.querySelectorAll(".ui-modal-backdrop").forEach((bd) => {
+    bd.addEventListener("click", (e) => { if (e.target === bd) closeModal(bd.id); });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      document.querySelectorAll(".ui-modal-backdrop:not([hidden])").forEach((bd) => closeModal(bd.id));
+    }
+  });
 
-  const renderEventsFromData = (list) => {
-    eventsList = Array.isArray(list) ? list : [];
-    const grid = document.getElementById("eventsGrid");
-    const filters = document.getElementById("eventFilters");
+  // 6. Event Details Popup Modal
+  document.querySelectorAll(".js-event-detail-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const evt = eventsList.find((x) => Number(x.id) === Number(btn.dataset.eventId));
+      if (!evt) return;
+      const title = document.getElementById("eventDetailTitle");
+      const body = document.getElementById("eventDetailBody");
+      if (!title || !body) return;
+      title.textContent = evt.title;
+      body.replaceChildren();
+      if (evt.cover_url) {
+        body.appendChild(el("img", { src: safeUrl(evt.cover_url), alt: evt.title, style: "width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:1rem;" }));
+      }
+      if (evt.embed_video_url) {
+        body.appendChild(el("iframe", { src: safeUrl(evt.embed_video_url), title: `${evt.title} video`, style: "width:100%;aspect-ratio:16/9;border:0;border-radius:1rem;", allowFullscreen: true }));
+      } else if (evt.video_url) {
+        body.appendChild(el("video", { src: safeUrl(evt.video_url), controls: true, style: "width:100%;border-radius:1rem;" }));
+      }
+      body.appendChild(el("p", { style: "margin:0;color:var(--ink-body);line-height:1.7;", textContent: evt.description || evt.title }));
+      body.appendChild(el("div", { style: "display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;padding-top:0.75rem;border-top:1px solid var(--hairline);" }, [
+        el("strong", { style: "font-family:var(--font-display);font-size:1.5rem;", textContent: `From ${siteMeta.currency_symbol || "₹"}${Number(evt.starting_price || 0).toLocaleString("en-IN")}` }),
+        el("button", {
+          type: "button",
+          className: "btn-island",
+          textContent: "Book This Event",
+          onclick: () => { closeModal("eventDetailModal"); openBookingPopup(evt.title); },
+        }),
+      ]));
+      openModal("eventDetailModal");
+    });
+  });
+
+  // 7. Booking Form Popup Modal (move form into popup cleanly!)
+  const openBookingPopup = (preselectTitle) => {
+    const mount = document.getElementById("popupBookingMount");
+    const form = document.getElementById("bookingForm");
+    const success = document.querySelector(".js-booking-success");
     const select = document.getElementById("event_type");
-    if (!grid) return;
-
-    if (filters) {
-      const cats = Array.from(new Set(eventsList.map((e) => e.category).filter(Boolean)));
-      filters.replaceChildren(
-        el("button", { type: "button", className: `filter-pill${activeEventFilter === "all" ? " is-active" : ""}`, dataset: { filter: "all" }, textContent: "All" }),
-        ...cats.map((c) =>
-          el("button", { type: "button", className: `filter-pill${activeEventFilter === c ? " is-active" : ""}`, dataset: { filter: c }, textContent: c })
-        )
-      );
-      filters.onclick = (e) => {
-        const btn = e.target.closest(".filter-pill");
-        if (!btn) return;
-        activeEventFilter = btn.dataset.filter;
-        filters.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("is-active", p === btn));
-        applyEventsVisibility();
-      };
-    }
-
-    if (select) {
-      const prev = select.value;
-      select.replaceChildren(
-        el("option", { value: "", textContent: "Select an event type" }),
-        ...eventsList.map((evt) => el("option", { value: evt.title, textContent: evt.title }))
-      );
-      if (prev) select.value = prev;
-    }
-
-    grid.replaceChildren(
-      ...eventsList.map((evt, idx) => {
-        const photos = Array.isArray(evt.photos) ? evt.photos : [];
-        const pCount = photos.length || (evt.cover_url ? 1 : 0);
-        const mediaLabel = `${pCount} Photo${pCount === 1 ? "" : "s"}${evt.video_url ? " · 1 Video" : ""}`;
-        return el("article", { className: "bezel event-card is-visible", dataset: { category: evt.category, eventIndex: String(idx) } }, [
-          el("div", { className: "bezel-inner event-card-inner" }, [
-            el("div", { className: "event-media" }, [
-              el("img", { src: safeMediaUrl(evt.cover_url || "/static/images/event-wedding.jpg"), alt: evt.title, loading: "lazy" }),
-              el("div", { className: "event-media-badge-row" }, [
-                el("span", { className: "event-category-badge", textContent: evt.category }),
-                el("button", { type: "button", className: "event-media-count js-preview-event-media", dataset: { eventId: String(evt.id) }, textContent: mediaLabel }),
-              ]),
-            ]),
-            el("div", { className: "event-body" }, [
-              el("div", { className: "event-meta-top" }, [
-                el("h3", { className: "event-title", textContent: evt.title }),
-                evt.capacity ? el("span", { className: "event-capacity", textContent: evt.capacity }) : null,
-              ]),
-              el("p", { className: "event-summary", textContent: evt.short_summary || evt.description }),
-              (evt.deliverables && evt.deliverables.length)
-                ? el("ul", { className: "event-deliverables" }, evt.deliverables.map((d) => el("li", { textContent: d })))
-                : null,
-              el("div", { className: "event-footer" }, [
-                el("div", null, [
-                  el("span", { className: "event-price-label", textContent: "Starting Investment" }),
-                  el("span", { className: "event-price", textContent: `${currencySymbol}${Number(evt.starting_price || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}` }),
-                ]),
-                el("button", { type: "button", className: "btn-island btn-island-outline js-inquire-event", dataset: { eventTitle: evt.title } }, [
-                  el("span", { textContent: "Book Now" }),
-                  el("span", { className: "btn-icon-wrap", "aria-hidden": "true", textContent: "↗" }),
-                ]),
-              ]),
-            ]),
-          ]),
-        ]);
-      })
-    );
-
-    bindEventCardActions();
-    applyEventsVisibility();
-  };
-
-  // 5. Gallery Filters & Binding
-  const bindGalleryTiles = () => {
-    const galleryFilters = document.getElementById("galleryFilters");
-    const galleryTiles = Array.from(document.querySelectorAll("#galleryGrid .gallery-tile"));
-    if (galleryFilters && galleryTiles.length) {
-      const gCats = Array.from(new Set(galleryTiles.map((t) => t.dataset.category).filter(Boolean)));
-      const hasVideo = galleryTiles.some((t) => t.dataset.mediaType === "video" || t.dataset.mediaType === "embed");
-      galleryFilters.replaceChildren(
-        el("button", { type: "button", className: "filter-pill is-active", dataset: { filter: "all" }, textContent: "All" }),
-        ...gCats.map((c) => el("button", { type: "button", className: "filter-pill", dataset: { filter: c }, textContent: c })),
-        hasVideo ? el("button", { type: "button", className: "filter-pill", dataset: { filter: "__videos__" }, textContent: "Videos" }) : null
-      );
-      galleryFilters.onclick = (e) => {
-        const btn = e.target.closest(".filter-pill");
-        if (!btn) return;
-        const chosen = btn.dataset.filter;
-        galleryFilters.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("is-active", p === btn));
-        galleryTiles.forEach((tile) => {
-          let show = true;
-          if (chosen === "__videos__") show = tile.dataset.mediaType === "video" || tile.dataset.mediaType === "embed";
-          else if (chosen !== "all") show = tile.dataset.category === chosen;
-          tile.hidden = !show;
-          if (show) tile.classList.add("is-visible");
-        });
-      };
-    }
-
-    galleryTiles.forEach((tile) => {
-      tile.onclick = () => {
-        const idx = parseInt(tile.dataset.index || "0", 10);
-        openLightbox(galleryItems, Number.isNaN(idx) ? 0 : idx, tile);
-      };
-    });
-  };
-
-  // 6. Live hydration from GET /site (zero re-upload needed when owner edits!)
-  const hydrateFromSiteApi = async () => {
-    try {
-      const res = await fetch("/site", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = await res.json();
-      const s = data.settings || {};
-      currencySymbol = s.currency_symbol || "₹";
-
-      const setText = (id, val) => { const n = document.getElementById(id); if (n && val !== undefined) n.textContent = val; };
-      setText("heroEyebrow", s.hero_eyebrow);
-      setText("heroTitle", s.hero_title);
-      setText("heroSubtitle", s.hero_subtitle);
-      setText("heroCtaLabel", s.hero_cta_label || "Reserve Your Date");
-      setText("heroCaptionBrand", s.brand_name);
-      setText("aboutEyebrow", s.about_eyebrow);
-      setText("aboutTitle", s.about_title);
-      setText("aboutBody", s.about_body);
-      setText("statOneVal", s.stat_one_value);
-      setText("statOneLbl", s.stat_one_label);
-      setText("heroStatOne", s.stat_one_value);
-      setText("heroStatOneLabel", s.stat_one_label);
-      setText("statTwoVal", s.stat_two_value);
-      setText("statTwoLbl", s.stat_two_label);
-      setText("heroStatTwo", s.stat_two_value);
-      setText("heroStatTwoLabel", s.stat_two_label);
-      setText("statThreeVal", s.stat_three_value);
-      setText("statThreeLbl", s.stat_three_label);
-      setText("googleHeading", s.google_reviews_heading);
-      setText("googleNote", s.google_reviews_note);
-      setText("footerTagline", s.footer_tagline);
-      setText("termsContentText", s.terms_content);
-      setText("cancellationContentText", s.cancellation_content);
-      setText("footerCopyright", `© 2026 ${s.brand_name || "Different Event Planner"}. All rights reserved.`);
-
-      const heroImg = document.getElementById("heroCoverImg");
-      if (heroImg && s.hero_image_url) heroImg.src = safeMediaUrl(s.hero_image_url);
-
-      const gBtn = document.getElementById("googleReviewBtn");
-      const fgBtn = document.getElementById("footerGoogleReviewBtn");
-      if (s.google_review_url) {
-        const safeG = safeMediaUrl(s.google_review_url);
-        if (gBtn && safeG) gBtn.href = safeG;
-        if (fgBtn && safeG) fgBtn.href = safeG;
-      }
-
-      const igLink = document.getElementById("footerInstagramLink");
-      if (igLink && s.contact_instagram) igLink.href = safeMediaUrl(s.contact_instagram);
-
-      const fbLink = document.getElementById("footerFacebookLink");
-      if (fbLink) {
-        if (s.facebook_url) {
-          fbLink.href = safeMediaUrl(s.facebook_url);
-          fbLink.hidden = false;
-        } else {
-          fbLink.hidden = true;
-        }
-      }
-
-      if (Array.isArray(data.events) && data.events.length) {
-        renderEventsFromData(data.events);
-      }
-
-      if (Array.isArray(data.gallery)) {
-        galleryItems = data.gallery;
-      }
-    } catch (_err) {
-      // Keep server-rendered fallback silently
+    if (select && preselectTitle) select.value = preselectTitle;
+    if (mount && form) {
+      mount.appendChild(form);
+      if (success) mount.appendChild(success);
+      openModal("bookingPopupModal");
+    } else {
+      window.location.href = preselectTitle ? `/?book=${encodeURIComponent(preselectTitle)}#booking` : "/#booking";
     }
   };
+  document.querySelectorAll(".js-open-booking-popup").forEach((btn) => btn.addEventListener("click", () => openBookingPopup("")));
+  document.querySelectorAll(".js-inquire-event").forEach((btn) => btn.addEventListener("click", () => openBookingPopup(btn.dataset.eventTitle || "")));
+  document.querySelectorAll(".js-open-meet-popup").forEach((btn) => btn.addEventListener("click", () => openModal("meetModal")));
 
-  // Bind initial SSR content, then hydrate fresh data from GET /site
-  bindEventCardActions();
-  applyEventsVisibility();
-  bindGalleryTiles();
-  hydrateFromSiteApi();
+  // Pre-select event from ?book=... URL param (coming from /events page)
+  const urlBook = new URLSearchParams(window.location.search).get("book");
+  if (urlBook && document.getElementById("event_type")) {
+    document.getElementById("event_type").value = urlBook;
+  }
 
-  // 7. Booking Form (Multipart upload for optional theme reference photo, 800-char counter, honeypot "website")
+  // 8. Booking Form Submission (Mobile REQUIRED, Email OPTIONAL, NO OTP)
   const bookingForm = document.getElementById("bookingForm");
-  const dateInput = document.getElementById("event_date");
-  const notesInput = document.getElementById("notes");
-  const notesCounter = document.getElementById("notesCounter");
-  const photoInput = document.getElementById("theme_photo");
-  const photoName = document.getElementById("themePhotoName");
-  const formAlert = document.getElementById("bookingFormAlert");
-  const submitBtn = document.getElementById("bookingSubmitBtn");
-  const submitLabel = document.getElementById("bookingSubmitLabel");
-  const successCard = document.getElementById("bookingSuccess");
-  const newBookingBtn = document.getElementById("newBookingBtn");
-
-  if (dateInput) {
-    const t = new Date();
-    dateInput.min = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
-  }
-  if (notesInput && notesCounter) {
-    notesInput.addEventListener("input", () => {
-      notesCounter.textContent = `${notesInput.value.length} / 800`;
-    });
-  }
-  if (photoInput && photoName) {
-    photoInput.addEventListener("change", () => {
-      const f = photoInput.files && photoInput.files[0];
-      photoName.textContent = f ? `${f.name} (${(f.size / (1024 * 1024)).toFixed(2)} MB)` : "No file selected";
-    });
-  }
-
-  const clearFieldErrors = () => {
-    if (!bookingForm) return;
-    bookingForm.querySelectorAll(".field-error").forEach((n) => { n.textContent = ""; });
-    bookingForm.querySelectorAll(".is-invalid").forEach((n) => n.classList.remove("is-invalid"));
-    if (formAlert) { formAlert.hidden = true; formAlert.textContent = ""; }
-  };
-
-  const showFieldError = (fieldName, message) => {
-    if (!bookingForm) return;
-    const errEl = bookingForm.querySelector(`[data-error-for="${fieldName}"]`);
-    if (errEl) errEl.textContent = message;
-    const input = bookingForm.querySelector(`[name="${fieldName}"]`);
-    if (input) input.classList.add("is-invalid");
-  };
-
   if (bookingForm) {
+    const dateInput = document.getElementById("event_date");
+    if (dateInput) {
+      const t = new Date();
+      dateInput.min = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+    }
+    const notesInp = document.getElementById("notes");
+    const notesCnt = bookingForm.querySelector(".js-notes-counter");
+    if (notesInp && notesCnt) {
+      notesInp.addEventListener("input", () => { notesCnt.textContent = `${notesInp.value.length} / 800`; });
+    }
+    const photoInp = document.getElementById("theme_photo");
+    const photoLbl = bookingForm.querySelector(".js-photo-name");
+    if (photoInp && photoLbl) {
+      photoInp.addEventListener("change", () => {
+        const f = photoInp.files && photoInp.files[0];
+        photoLbl.textContent = f ? `${f.name} (${(f.size / (1024 * 1024)).toFixed(2)} MB)` : "No file selected";
+      });
+    }
+
+    const alertBox = bookingForm.querySelector(".js-form-alert");
+    const submitBtn = bookingForm.querySelector(".js-submit-btn");
+    const successCard = document.querySelector(".js-booking-success");
+
+    const clearErr = () => {
+      bookingForm.querySelectorAll(".field-error").forEach((n) => { n.textContent = ""; });
+      bookingForm.querySelectorAll(".is-invalid").forEach((n) => n.classList.remove("is-invalid"));
+      if (alertBox) { alertBox.hidden = true; alertBox.textContent = ""; }
+    };
+    const showErr = (field, msg) => {
+      const eNode = bookingForm.querySelector(`[data-error-for="${field}"]`);
+      if (eNode) eNode.textContent = msg;
+      const inp = bookingForm.querySelector(`[name="${field}"]`);
+      if (inp) inp.classList.add("is-invalid");
+    };
+
     bookingForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      clearFieldErrors();
-
-      const name = (bookingForm.name.value || "").trim();
-      const email = (bookingForm.email.value || "").trim();
-      const phone = (bookingForm.phone.value || "").trim();
-      const eventType = (bookingForm.event_type.value || "").trim();
-      const eventDate = (bookingForm.event_date.value || "").trim();
-      const venue = (bookingForm.venue.value || "").trim();
-      const notes = bookingForm.notes.value || "";
-
-      const digits = phone.replace(/\D/g, "");
+      clearErr();
+      const digits = (bookingForm.phone.value || "").replace(/\D/g, "");
       const validPhone = digits.length === 10 || (digits.length === 12 && digits.startsWith("91"));
-      const validEmail = email.includes("@") && email.includes(".");
-
-      let localInvalid = false;
-      if (name.length < 2) { showFieldError("name", "Please enter your full name."); localInvalid = true; }
-      if (!validEmail && !validPhone) {
-        showFieldError("email", "Please enter a valid email address (with @).");
-        localInvalid = true;
-      } else if (phone && !validPhone) {
-        showFieldError("phone", "Phone number must be 10 digits.");
-        localInvalid = true;
-      }
-      if (!eventType) { showFieldError("event_type", "Please select an event type."); localInvalid = true; }
-      if (!eventDate) { showFieldError("event_date", "Please choose a valid event date."); localInvalid = true; }
-      if (venue.length < 2) { showFieldError("venue", "Please enter the venue."); localInvalid = true; }
-      if (notes.length > 800) { showFieldError("notes", "Notes must be 800 characters or fewer."); localInvalid = true; }
-
-      const file = photoInput && photoInput.files && photoInput.files[0];
-      if (file && file.size > 5 * 1024 * 1024) {
-        showFieldError("theme_photo", "Theme reference photo must be 5 MB or smaller.");
-        localInvalid = true;
-      }
-      if (localInvalid) return;
+      let bad = false;
+      if ((bookingForm.name.value || "").trim().length < 2) { showErr("name", "Enter your full name."); bad = true; }
+      if (!validPhone) { showErr("phone", "Enter a valid 10-digit mobile number."); bad = true; }
+      if (!(bookingForm.event_type.value || "").trim()) { showErr("event_type", "Select an event type."); bad = true; }
+      if (!(bookingForm.event_date.value || "").trim()) { showErr("event_date", "Select an event date."); bad = true; }
+      if ((bookingForm.venue.value || "").trim().length < 2) { showErr("venue", "Enter the venue."); bad = true; }
+      if (bad) return;
 
       const fd = new FormData(bookingForm);
       if (submitBtn) submitBtn.disabled = true;
-      if (submitLabel) submitLabel.textContent = "Submitting…";
-
       try {
         const res = await fetch("/api/bookings", { method: "POST", body: fd });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          if (data.fields && typeof data.fields === "object") {
-            Object.entries(data.fields).forEach(([field, msg]) => showFieldError(field, String(msg)));
-          }
-          if (formAlert) {
-            formAlert.textContent = data.error || "Could not submit your inquiry. Please try again.";
-            formAlert.hidden = false;
-          }
+          if (data.fields) Object.entries(data.fields).forEach(([k, v]) => showErr(k, String(v)));
+          if (alertBox) { alertBox.textContent = data.error || "Could not submit booking."; alertBox.hidden = false; }
           return;
         }
-
         bookingForm.hidden = true;
         if (successCard) {
-          document.getElementById("bookingSuccessMsg").textContent = data.message || "Your inquiry has been received.";
-          document.getElementById("bookingRefCode").textContent = data.reference_code ? `Ref: ${data.reference_code}` : "";
-          if (data.summary) {
-            document.getElementById("bookingSuccessSummary").textContent = `${data.summary.event_type} · ${data.summary.event_date} · ${data.summary.venue}`;
-          }
+          successCard.querySelector(".js-success-msg").textContent = data.message || "Inquiry received.";
+          successCard.querySelector(".js-ref-code").textContent = data.reference_code ? `Ref: ${data.reference_code}` : "";
+          if (data.summary) successCard.querySelector(".js-success-summary").textContent = `${data.summary.event_type} · ${data.summary.event_date} · ${data.summary.venue}`;
+          const waBtn = successCard.querySelector(".js-wa-order-link");
+          if (waBtn && data.whatsapp_order_url) { waBtn.href = data.whatsapp_order_url; waBtn.hidden = false; }
           successCard.hidden = false;
         }
       } catch (_err) {
-        if (formAlert) {
-          formAlert.textContent = "Network error. Please check your connection and try again.";
-          formAlert.hidden = false;
-        }
+        if (alertBox) { alertBox.textContent = "Network error. Please try again."; alertBox.hidden = false; }
       } finally {
         if (submitBtn) submitBtn.disabled = false;
-        if (submitLabel) submitLabel.textContent = "Request Availability";
+      }
+    });
+
+    const newBtn = document.querySelector(".js-new-booking-btn");
+    if (newBtn && successCard) {
+      newBtn.addEventListener("click", () => {
+        bookingForm.reset();
+        clearErr();
+        if (notesCnt) notesCnt.textContent = "0 / 800";
+        if (photoLbl) photoLbl.textContent = "No file selected";
+        successCard.hidden = true;
+        bookingForm.hidden = false;
+      });
+    }
+  }
+
+  // 9. Client Review Submission (sends to Admin as Pending Approval)
+  const revForm = document.getElementById("clientReviewForm");
+  const revMsg = document.getElementById("clientReviewMsg");
+  if (revForm) {
+    revForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (revMsg) revMsg.hidden = true;
+      const payload = {
+        author_name: revForm.author_name.value.trim(),
+        event_type: revForm.event_type.value.trim(),
+        event_location: revForm.event_location.value.trim(),
+        rating: parseInt(revForm.rating.value || "5", 10),
+        quote: revForm.quote.value.trim(),
+        website: revForm.website.value || "",
+      };
+      try {
+        const res = await fetch("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const data = await res.json().catch(() => ({}));
+        if (revMsg) { revMsg.textContent = data.message || data.error || "Submitted."; revMsg.hidden = false; }
+        if (res.ok) revForm.reset();
+      } catch (_err) {
+        if (revMsg) { revMsg.textContent = "Network error submitting review."; revMsg.hidden = false; }
       }
     });
   }
 
-  if (newBookingBtn && bookingForm && successCard) {
-    newBookingBtn.addEventListener("click", () => {
-      bookingForm.reset();
-      clearFieldErrors();
-      if (notesCounter) notesCounter.textContent = "0 / 800";
-      if (photoName) photoName.textContent = "No file selected";
-      successCard.hidden = true;
-      bookingForm.hidden = false;
+  // 10. Visual Gallery Filters & Lightbox (supports Instagram Reels/Posts, YouTube, Vimeo, MP4)
+  const gFilters = document.getElementById("galleryFilters");
+  const gTiles = Array.from(document.querySelectorAll("#galleryGrid .gallery-tile"));
+  if (gFilters && gTiles.length) {
+    const gCats = Array.from(new Set(gTiles.map((t) => t.dataset.category).filter(Boolean)));
+    gCats.forEach((c) => {
+      const b = el("button", { type: "button", className: "filter-pill", textContent: c });
+      b.dataset.filter = c;
+      gFilters.appendChild(b);
+    });
+    if (gTiles.some((t) => t.dataset.mediaType === "video" || t.dataset.mediaType === "embed")) {
+      const vb = el("button", { type: "button", className: "filter-pill", textContent: "Videos" });
+      vb.dataset.filter = "__videos__";
+      gFilters.appendChild(vb);
+    }
+    gFilters.addEventListener("click", (e) => {
+      const btn = e.target.closest(".filter-pill");
+      if (!btn) return;
+      const chosen = btn.dataset.filter;
+      gFilters.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("is-active", p === btn));
+      gTiles.forEach((tile) => {
+        const show = chosen === "all" || (chosen === "__videos__" ? (tile.dataset.mediaType === "video" || tile.dataset.mediaType === "embed") : tile.dataset.category === chosen);
+        tile.hidden = !show;
+      });
+    });
+  }
+
+  const lb = document.getElementById("galleryLightbox");
+  const lbMedia = document.getElementById("lightboxMedia");
+  let lbIdx = 0;
+  const showLb = (i) => {
+    if (!galleryItems.length || !lbMedia) return;
+    lbIdx = (i + galleryItems.length) % galleryItems.length;
+    const item = galleryItems[lbIdx];
+    lbMedia.replaceChildren();
+    if (item.media_type === "embed" && item.embed_url) {
+      lbMedia.appendChild(el("iframe", { src: safeUrl(item.embed_url), title: item.title || "Video", allowFullscreen: true, allow: "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" }));
+    } else if (item.media_type === "video") {
+      lbMedia.appendChild(el("video", { src: safeUrl(item.media_url), controls: true, playsInline: true }));
+    } else {
+      lbMedia.appendChild(el("img", { src: safeUrl(item.media_url), alt: item.title || "Gallery photo" }));
+    }
+    if (document.getElementById("lightboxTag")) document.getElementById("lightboxTag").textContent = item.event_tag || item.category || "";
+    if (document.getElementById("lightboxTitle")) document.getElementById("lightboxTitle").textContent = item.title || "";
+    if (document.getElementById("lightboxCaption")) document.getElementById("lightboxCaption").textContent = item.caption || "";
+  };
+  gTiles.forEach((tile) => tile.addEventListener("click", () => {
+    if (!lb) return;
+    showLb(parseInt(tile.dataset.index || "0", 10) || 0);
+    lb.classList.add("is-open");
+    lb.setAttribute("aria-hidden", "false");
+  }));
+  const closeLb = () => {
+    if (!lb) return;
+    lb.classList.remove("is-open");
+    lb.setAttribute("aria-hidden", "true");
+    if (lbMedia) lbMedia.replaceChildren();
+  };
+  if (document.getElementById("lightboxPrev")) document.getElementById("lightboxPrev").onclick = () => showLb(lbIdx - 1);
+  if (document.getElementById("lightboxNext")) document.getElementById("lightboxNext").onclick = () => showLb(lbIdx + 1);
+  if (document.getElementById("lightboxClose")) document.getElementById("lightboxClose").onclick = closeLb;
+  if (lb) lb.addEventListener("click", (e) => { if (e.target === lb) closeLb(); });
+
+  // 11. Left-Side Navigation Chatbot
+  const chatToggle = document.getElementById("chatbotToggleBtn");
+  const chatPanel = document.getElementById("chatbotPanel");
+  const chatClose = document.getElementById("chatbotCloseBtn");
+  const chatMsgs = document.getElementById("chatbotMessages");
+  const chatForm = document.getElementById("chatbotForm");
+  const chatInput = document.getElementById("chatbotInput");
+
+  const pushChat = (text, isUser, actionLink) => {
+    if (!chatMsgs) return;
+    const bubble = el("div", { className: `chat-bubble${isUser ? " is-user" : ""}` }, [
+      el("span", { textContent: text }),
+      actionLink ? el("div", { style: "margin-top:0.35rem;" }, [actionLink]) : null,
+    ]);
+    chatMsgs.appendChild(bubble);
+    chatMsgs.scrollTop = chatMsgs.scrollHeight;
+  };
+
+  const handleChatTopic = (raw) => {
+    const q = (raw || "").toLowerCase();
+    if (q.includes("event") || q.includes("decor") || q.includes("wedding") || q.includes("chori") || q.includes("price")) {
+      pushChat(`We offer ${eventsList.length} event services. Open the full Events page to slide through photos & videos.`, false,
+        el("a", { href: "/events", className: "btn-text-link", textContent: "Open Our Events" }));
+    } else if (q.includes("gallery") || q.includes("photo") || q.includes("video")) {
+      pushChat("Jumping to our Visual Gallery!", false, el("a", { href: "#gallery", className: "btn-text-link", textContent: "View Visual Gallery" }));
+    } else if (q.includes("review")) {
+      pushChat("See client reviews or share yours for studio approval.", false, el("a", { href: "#reviews", className: "btn-text-link", textContent: "Go to Reviews" }));
+    } else if (q.includes("about")) {
+      pushChat("Learn more about Different Event Planner.", false, el("a", { href: "/about", className: "btn-text-link", textContent: "Open About Us" }));
+    } else if (q.includes("meet") || q.includes("call")) {
+      pushChat("Opening Google Meet scheduler.", false);
+      openModal("meetModal");
+    } else if (q.includes("book") || q.includes("inquiry")) {
+      pushChat("Opening the booking form popup for you.", false);
+      openBookingPopup("");
+    } else if (q.includes("whatsapp") || q.includes("contact")) {
+      pushChat("You can chat with us directly on WhatsApp.", false, el("a", { href: safeUrl(siteMeta.whatsapp_url), target: "_blank", rel: "noopener noreferrer", className: "btn-text-link", textContent: "Open WhatsApp" }));
+    } else {
+      pushChat("I can take you to Events, Visual Gallery, Reviews, About Us, Book Event, or Google Meet. Tap a quick button below!", false);
+    }
+  };
+
+  if (chatToggle && chatPanel) {
+    pushChat(`Hi! Welcome to ${siteMeta.brand_name}. Where would you like to go?`, false);
+    chatToggle.addEventListener("click", () => {
+      const open = chatPanel.hidden;
+      chatPanel.hidden = !open;
+      chatToggle.setAttribute("aria-expanded", String(open));
+    });
+  }
+  if (chatClose && chatPanel) chatClose.addEventListener("click", () => { chatPanel.hidden = true; });
+  document.querySelectorAll("#chatbotChips button").forEach((b) => {
+    b.addEventListener("click", () => { pushChat(b.textContent, true); handleChatTopic(b.dataset.chat); });
+  });
+  if (chatForm && chatInput) {
+    chatForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = chatInput.value.trim();
+      if (!val) return;
+      pushChat(val, true);
+      chatInput.value = "";
+      handleChatTopic(val);
     });
   }
 })();

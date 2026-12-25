@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>About Us — {{ settings.brand_name }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/client.css?v=u5">
+</head>
+<body>
+  <div class="grain-overlay" aria-hidden="true"></div>
+
+  <nav class="right-rail-nav" aria-label="Site navigation">
+    <a href="/" class="rail-btn" aria-label="Home">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      <span class="rail-label">Home</span>
+    </a>
+    <a href="/events" class="rail-btn" aria-label="Our Events">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.3L20.5 9l-4.2 4.1 1 5.9L12 16.2 6.7 19l1-5.9L3.5 9l5.9-.7z"/></svg>
+      <span class="rail-label">Our Events</span>
+    </a>
+    <a href="/about" class="rail-btn is-active" aria-label="About Us">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+      <span class="rail-label">About Us</span>
+    </a>
+    <span class="rail-divider" aria-hidden="true"></span>
+    <button type="button" class="rail-btn" id="themeToggleBtn" aria-label="Toggle dark mode">
+      <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <span class="rail-label" id="themeToggleLabel">Dark Mode</span>
+    </button>
+  </nav>
+
+  <main>
+    <section class="section-pad" style="padding-top: 4rem;">
+      <div class="container" style="max-width: 900px;">
+        <a href="/" class="btn-text-link" style="margin-bottom: 1rem;">&larr; Back to Home</a>
+        <h1 class="section-heading">{{ settings.about_page_title or settings.brand_name }}</h1>
+        <div class="bezel" style="margin-top: 2rem;">
+          <div class="bezel-inner policy-card-inner">
+            {% for p in paragraphs %}
+            <p class="policy-paragraph">{{ p }}</p>
+            {% endfor %}
+            <div style="display:flex;flex-wrap:wrap;gap:0.75rem;margin-top:1rem;">
+              <a href="/events" class="btn-island">
+                <span>Explore Our Events</span>
+                <span class="btn-icon-wrap" aria-hidden="true">&nearr;</span>
+              </a>
+              <a href="/#booking" class="btn-outline-pill" style="display:inline-flex;align-items:center;padding:0.65rem 1.25rem;">Book Your Event</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-bottom" style="padding-top: 0;">
+        <span>&copy; 2026 {{ settings.brand_name }}. All rights reserved.</span>
+        <div class="footer-legal-links">
+          <a href="/">Home</a>
+          <a href="/events">Events</a>
+          <a href="/terms">Terms</a>
+          <a href="/cancellation">Cancellation</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+  <script src="/static/js/client.js?v=u3" defer></script>
+</body>
+</html>
