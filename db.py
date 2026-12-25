@@ -245,6 +245,7 @@ def _schema_statements(is_pg: bool) -> list[str]:
             reference_photo_url TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'pending',
             total_amount REAL NOT NULL DEFAULT 0,
+            quotation_items_json TEXT NOT NULL DEFAULT '[]',
             internal_notes TEXT NOT NULL DEFAULT '',
             ip_address TEXT,
             created_at TEXT NOT NULL,
@@ -320,6 +321,17 @@ DEFAULT_SETTINGS = {
     "contact_hours": "By Private Appointment · Tue – Sun, 11:00 – 19:00 IST",
     "contact_instagram": "https://instagram.com/different__event",
     "facebook_url": "",
+    "snapchat_url": "",
+    "linkedin_url": "",
+    "google_meet_url": "https://calendar.google.com/",
+    "about_page_title": "Crafting Spaces That Feel Effortless",
+    "about_page_body": (
+        "Different Event Planner was founded with one simple belief: every celebration deserves "
+        "thoughtful architecture, calm execution, and deeply personal details.\n\n"
+        "From intimate surprise room transformations and sacred wedding choris to large-scale corporate galas, "
+        "our team handles concept design, floral styling, lighting, and seamless hospitality end-to-end.\n\n"
+        "We create, you celebrate — leaving you and your family free to enjoy every moment."
+    ),
     "footer_tagline": "We create, you celebrate.",
     "terms_content": (
         "1. Scope of Commission\n"
@@ -366,7 +378,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "surprise-room-decor",
         "title": "Surprise Room Decor",
-        "category": "Signature",
+        "category": "Private",
         "short_summary": "Intimate candlelit room transformations for proposals, birthdays, and anniversaries.",
         "description": "Private suite styling layered with fresh ivory blooms, warm fairy drapes, beeswax candles, balloons, and custom memory keepsakes crafted before your big reveal.",
         "starting_price": 25000,
@@ -381,7 +393,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "opening-ceremony",
         "title": "Opening Ceremony",
-        "category": "Signature",
+        "category": "Corporate",
         "short_summary": "Grand showroom, boutique, and office inaugural decor with ribbon-cutting stage.",
         "description": "Architectural floral arches, branded welcome walkways, brass lamp lighting zones, and crisp guest reception setups designed for prestigious launches.",
         "starting_price": 55000,
@@ -396,7 +408,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "wedding-chori",
         "title": "Wedding Chori",
-        "category": "Signature",
+        "category": "Wedding",
         "short_summary": "Sacred mandap and chori architecture draped in silk, brass, and fresh blooms.",
         "description": "Bespoke traditional and contemporary wedding chori structures featuring carved pillars, heirloom drapes, jasmine garlands, and warm golden lighting.",
         "starting_price": 180000,
@@ -411,7 +423,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "reception-stage-decor",
         "title": "Reception Stage Decor",
-        "category": "Signature",
+        "category": "Wedding",
         "short_summary": "Sculptural evening reception stages framed by chandeliers and lush florals.",
         "description": "Statement stage backdrops crafted with layered silk textures, monogram lighting, sculptural florals, lounge seating, and editorial photography angles.",
         "starting_price": 150000,
@@ -426,7 +438,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "bridal-dolly",
         "title": "Bridal Dolly",
-        "category": "Signature",
+        "category": "Wedding",
         "short_summary": "Bespoke floral bridal doli and palanquin styling for timeless ceremonial entries.",
         "description": "Hand-crafted bridal dolly dressed in fresh roses, delicate mogra strings, sheer ivory organza, and soft gold accents for unforgettable bridal arrivals.",
         "starting_price": 32000,
@@ -441,7 +453,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "baby-welcome",
         "title": "Baby Welcome",
-        "category": "Signature",
+        "category": "Celebrations",
         "short_summary": "Soft, joyful home and nursery welcome decor celebrating your newest arrival.",
         "description": "Warm pastel arches, customized name signage, fresh botanical accents, photo corners, and gentle lighting designed to welcome baby home in comfort.",
         "starting_price": 22000,
@@ -456,7 +468,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "wedding-welcome",
         "title": "Wedding Welcome",
-        "category": "Signature",
+        "category": "Wedding",
         "short_summary": "Grand guest arrival pathways, signage boards, and brass-lit entrance pavilions.",
         "description": "First impressions composed with lush floral tunnels, heirloom brass lamps, monogram welcome mirrors, and hospitality seating lounges.",
         "starting_price": 65000,
@@ -471,7 +483,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "temple-decor",
         "title": "Temple Decor",
-        "category": "Signature",
+        "category": "Celebrations",
         "short_summary": "Devotional marigold, jasmine, and brass temple styling for auspicious occasions.",
         "description": "Graceful floral torans, banana-leaf and jasmine pillars, deep-lamp arrangements, and serene sanctum decoration crafted with reverence and precision.",
         "starting_price": 45000,
@@ -486,7 +498,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "varmala-setup",
         "title": "Varmala Setup",
-        "category": "Signature",
+        "category": "Wedding",
         "short_summary": "Elevated floral jaimala stages with hydraulic or courtyard staging and lighting.",
         "description": "Dramatic varmala platforms framed by ivory roses, chandelier drops, cold-spark choreography, and balanced spotlights for iconic garland exchanges.",
         "starting_price": 85000,
@@ -501,7 +513,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "sangeet-entry",
         "title": "Sangeet Entry",
-        "category": "Signature",
+        "category": "Wedding",
         "short_summary": "High-energy illuminated entrance corridors and dramatic stage reveal styling.",
         "description": "Coordinated lighting tunnels, floral mirror walkways, lantern canopies, and live music cues designed to kick off your sangeet night in style.",
         "starting_price": 75000,
@@ -516,7 +528,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "bridal-entry",
         "title": "Bridal Entry",
-        "category": "Signature",
+        "category": "Wedding",
         "short_summary": "Graceful phoolon ki chadar, floral veil walkways, and soft spotlight choreography.",
         "description": "Intimate, emotional bridal arrival styling featuring bespoke flower canopies, sheer silk drapes, lantern bearers, and timed musical cues.",
         "starting_price": 42000,
@@ -531,7 +543,7 @@ DEFAULT_EVENTS = [
     {
         "slug": "couple-entry",
         "title": "Couple Entry",
-        "category": "Signature",
+        "category": "Wedding",
         "short_summary": "Cinematic reception and sangeet couple entrances with lighting and floral drama.",
         "description": "Tailored entrance staging using warm sparkler lanes, chandelier arches, floral walls, and synchronized sound/lighting cues.",
         "starting_price": 52000,
@@ -803,6 +815,7 @@ def _safe_add_columns(db: DBConn) -> None:
         ("bookings", "reference_photo_url", "TEXT NOT NULL DEFAULT ''"),
         ("bookings", "phone_verified", "INTEGER NOT NULL DEFAULT 0"),
         ("bookings", "email_verified", "INTEGER NOT NULL DEFAULT 0"),
+        ("bookings", "quotation_items_json", "TEXT NOT NULL DEFAULT '[]'"),
     ]
     for table, col, definition in migrations:
         try:
@@ -837,6 +850,13 @@ def ensure_initialized() -> None:
                         "INSERT INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)",
                         (key, value, now),
                     )
+
+            # Migrate any legacy 'Signature' category out cleanly
+            db.execute("UPDATE events SET category = 'Wedding' WHERE category = 'Signature' AND slug LIKE '%wedding%'")
+            db.execute("UPDATE events SET category = 'Wedding' WHERE category = 'Signature' AND slug IN ('reception-stage-decor','bridal-dolly','varmala-setup','sangeet-entry','bridal-entry','couple-entry')")
+            db.execute("UPDATE events SET category = 'Corporate' WHERE category = 'Signature' AND slug = 'opening-ceremony'")
+            db.execute("UPDATE events SET category = 'Private' WHERE category = 'Signature' AND slug = 'surprise-room-decor'")
+            db.execute("UPDATE events SET category = 'Celebrations' WHERE category = 'Signature'")
 
             existing_events = db.fetchall("SELECT id, slug FROM events")
             old_seed_slugs = {

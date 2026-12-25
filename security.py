@@ -19,6 +19,7 @@ PHONE_RE = re.compile(r"^\+?[0-9\s\-().]{7,20}$")
 OWNER_ID_RE = re.compile(r"^[A-Za-z0-9._\-]{3,48}$")
 YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{11}$")
 VIMEO_ID_RE = re.compile(r"^[0-9]{6,12}$")
+INSTAGRAM_CODE_RE = re.compile(r"^[A-Za-z0-9_\-]{5,40}$")
 
 TEXT_CONTENT_MARKERS = (b"<svg", b"<script", b"<html", b"<!doctype", b"<?php", b"javascript:")
 
@@ -324,10 +325,6 @@ def send_reset_email(to_email: str, reset_url: str, brand_name: str) -> bool:
         return False
 
 
-# ---------------------------------------------------------------------------
-# Input & URL Validation Helpers
-# ---------------------------------------------------------------------------
-
 def clean_text(value: object, max_len: int = 500) -> str:
     if value is None:
         return ""
@@ -377,6 +374,12 @@ def safe_embed_video_url(raw_url: str) -> Optional[str]:
         vid = parts[-1] if parts else ""
         if VIMEO_ID_RE.match(vid):
             return f"https://player.vimeo.com/video/{vid}"
+    elif host in ("instagram.com", "instagr.am"):
+        parts = [p for p in parsed.path.split("/") if p]
+        # Supports /reel/<code>/, /p/<code>/, /tv/<code>/, or /reels/<code>/
+        if len(parts) >= 2 and parts[0] in ("reel", "reels", "p", "tv") and INSTAGRAM_CODE_RE.match(parts[1]):
+            kind = "reel" if parts[0] == "reels" else parts[0]
+            return f"https://www.instagram.com/{kind}/{parts[1]}/embed"
     return None
 
 
@@ -436,11 +439,174 @@ def send_email_otp(to_email: str, code: str, brand_name: str) -> tuple[bool, str
         return False, "resend"
 
 
+def send_booking_alert_email(to_email: str, booking: dict, brand_name: str) -> bool:
+    """Sends a new booking order alert email to the owner via Resend if configured (zero emojis)."""
+    if not config.RESEND_API_KEY or not config.RESET_EMAIL_FROM or not to_email or to_email == "OWNER_EMAIL":
+        return False
+    body = (
+        f"New Booking Inquiry - {brand_name}\n\n"
+        f"Reference: {booking.get('reference_code', '')}\n"
+        f"Client: {booking.get('client_name', '')}\n"
+        f"Phone: {booking.get('client_phone', '')}\n"
+        f"Email: {booking.get('client_email', '') or '-'}\n"
+        f"City: {booking.get('city', '') or '-'}\n"
+        f"Event: {booking.get('event_type', '')}\n"
+        f"Date: {booking.get('event_date', '')}\n"
+        f"Extra Dates: {booking.get('extra_dates', '') or '-'}\n"
+        f"Venue: {booking.get('venue', '')}\n"
+        f"Budget: {booking.get('budget', '') or '-'}\n"
+        f"Notes: {booking.get('notes', '') or '-'}\n"
+    )
+    payload = {
+        "from": config.RESET_EMAIL_FROM,
+        "to": [to_email],
+        "subject": f"New Booking Order {booking.get('reference_code', '')} - {booking.get('event_type', '')}",
+        "text": body,
+    }
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {config.RESEND_API_KEY}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
+def send_whatsapp_alert_api(to_phone_digits: str, booking: dict, brand_name: str) -> bool:
+    """
+    Sends an automated WhatsApp order alert via Meta WhatsApp Cloud API if configured:
+    requires WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID env vars.
+    """
+    import os
+
+    token = os.environ.get("WHATSAPP_ACCESS_TOKEN", "").strip()
+    phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+    if not token or not phone_id or not to_phone_digits:
+        return False
+    digits = "".join(ch for ch in to_phone_digits if ch.isdigit())
+    if len(digits) == 10:
+        digits = "91" + digits
+    msg = (
+        f"New Booking Order - {brand_name}\n"
+        f"Ref: {booking.get('reference_code', '')}\n"
+        f"Client: {booking.get('client_name', '')}\n"
+        f"Mobile: {booking.get('client_phone', '')}\n"
+        f"Event: {booking.get('event_type', '')}\n"
+        f"Date: {booking.get('event_date', '')}\n"
+        f"Venue: {booking.get('venue', '')}"
+    )
+    payload = json.dumps({
+        "messaging_product": "whatsapp",
+        "to": digits,
+        "type": "text",
+        "text": {"body": msg},
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"https://graph.facebook.com/v20.0/{phone_id}/messages",
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
+def send_booking_confirmed_email(to_email: str, booking: dict, brand_name: str, contact_phone: str = "") -> bool:
+    """Sends a booking confirmation email to the client via Resend if configured (zero emojis)."""
+    if not config.RESEND_API_KEY or not config.RESET_EMAIL_FROM or not to_email:
+        return False
+    phone_line = f"\nFor any questions, call or WhatsApp: {contact_phone}\n" if contact_phone else ""
+    body = (
+        f"Hello {booking.get('client_name', 'Client')},\n\n"
+        f"Your booking with {brand_name} has been CONFIRMED.\n\n"
+        f"Reference: {booking.get('reference_code', '')}\n"
+        f"Event: {booking.get('event_type', '')}\n"
+        f"Date: {booking.get('event_date', '')}\n"
+        f"Venue: {booking.get('venue', '')}\n"
+        f"Total Quotation: {booking.get('total_amount', 0)}\n"
+        f"{phone_line}\n"
+        f"Thank you for choosing {brand_name}.\n"
+    )
+    payload = {
+        "from": config.RESET_EMAIL_FROM,
+        "to": [to_email],
+        "subject": f"Booking Confirmed: {booking.get('reference_code', '')} - {brand_name}",
+        "text": body,
+    }
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {config.RESEND_API_KEY}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
+def send_client_whatsapp_confirmed_api(to_phone_digits: str, booking: dict, brand_name: str) -> bool:
+    """Sends an automated WhatsApp confirmation to the client via Meta Cloud API if configured."""
+    import os
+
+    token = os.environ.get("WHATSAPP_ACCESS_TOKEN", "").strip()
+    phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+    if not token or not phone_id or not to_phone_digits:
+        return False
+    digits = "".join(ch for ch in to_phone_digits if ch.isdigit())
+    if len(digits) == 10:
+        digits = "91" + digits
+    msg = (
+        f"Hello {booking.get('client_name', '')}, your booking with {brand_name} is CONFIRMED.\n"
+        f"Ref: {booking.get('reference_code', '')}\n"
+        f"Event: {booking.get('event_type', '')}\n"
+        f"Date: {booking.get('event_date', '')}\n"
+        f"Venue: {booking.get('venue', '')}"
+    )
+    payload = json.dumps({
+        "messaging_product": "whatsapp",
+        "to": digits,
+        "type": "text",
+        "text": {"body": msg},
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"https://graph.facebook.com/v20.0/{phone_id}/messages",
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
 def validate_booking_payload(data: dict) -> Tuple[Optional[dict], dict]:
     """
     Strict server-side validation for client booking requests.
-    Requires name, (valid 10-digit phone OR email containing '@'), event_type,
-    real calendar YYYY-MM-DD event_date, venue. Notes capped at 800 chars.
+    Requires name, valid 10-digit phone (REQUIRED), optional email (validated if provided),
+    event_type, real calendar YYYY-MM-DD event_date, venue. Notes capped at 800 chars.
     """
     errors: dict[str, str] = {}
     name = clean_text(data.get("name"), 120)
@@ -458,19 +624,13 @@ def validate_booking_payload(data: dict) -> Tuple[Optional[dict], dict]:
         errors["name"] = "Please enter your full name (at least 2 characters)."
 
     phone_digits = "".join(ch for ch in phone if ch.isdigit())
-    # Allow 10-digit Indian/local phone number (also tolerate leading country code 91 + 10 digits)
     valid_phone = len(phone_digits) == 10 or (len(phone_digits) == 12 and phone_digits.startswith("91"))
-    valid_email = bool(email and "@" in email and EMAIL_RE.match(email))
 
-    if not valid_phone and not valid_email:
-        msg = "Please provide a valid email address (with @) or a 10-digit phone number."
-        errors["email"] = msg
-        errors["phone"] = msg
-    else:
-        if email and not valid_email:
-            errors["email"] = "Please enter a valid email address containing @."
-        if phone and not valid_phone:
-            errors["phone"] = "Please enter a valid 10-digit phone number."
+    if not valid_phone:
+        errors["phone"] = "Please enter a valid 10-digit mobile number."
+
+    if email and ("@" not in email or not EMAIL_RE.match(email)):
+        errors["email"] = "Please enter a valid email address."
 
     if len(event_type) < 2:
         errors["event_type"] = "Please select an event type."

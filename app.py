@@ -43,6 +43,8 @@ from security import (
     revoke_all_sessions,
     safe_embed_video_url,
     send_booking_alert_email,
+    send_booking_confirmed_email,
+    send_client_whatsapp_confirmed_api,
     send_reset_email,
     send_whatsapp_alert_api,
     validate_booking_payload,
