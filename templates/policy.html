@@ -82,7 +82,7 @@
             {% if settings.contact_phone %}
             <li><a href="tel:{{ settings.contact_phone }}">{{ settings.contact_phone }}</a></li>
             {% endif %}
-            {% if settings.contact_email %}
+            {% if settings.contact_email and settings.contact_email != 'OWNER_EMAIL' %}
             <li><a href="mailto:{{ settings.contact_email }}">{{ settings.contact_email }}</a></li>
             {% endif %}
             {% if settings.contact_address %}

@@ -1,8 +1,10 @@
+import json
 import re
 import sqlite3
 import threading
 from datetime import datetime, timezone
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 import config
 
@@ -19,7 +21,9 @@ def utc_now_iso() -> str:
 def _normalize_pg_url(url: str) -> str:
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]
-    if "sslmode=" not in url and "localhost" not in url and "127.0.0.1" not in url:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if "sslmode=" not in url and host not in ("localhost", "127.0.0.1", "::1"):
         sep = "&" if "?" in url else "?"
         url = f"{url}{sep}sslmode=require"
     return url
@@ -861,7 +865,7 @@ def ensure_initialized() -> None:
                     )
 
             # Migrate any legacy 'Signature' category out cleanly
-            db.execute("UPDATE events SET category = 'Wedding' WHERE category = 'Signature' AND slug LIKE ?", ("%%wedding%%")),
+            db.execute("UPDATE events SET category = 'Wedding' WHERE category = 'Signature' AND slug LIKE ?", ("%wedding%",))
             db.execute("UPDATE events SET category = 'Wedding' WHERE category = 'Signature' AND slug IN ('reception-stage-decor','bridal-dolly','varmala-setup','sangeet-entry','bridal-entry','couple-entry')")
             db.execute("UPDATE events SET category = 'Corporate' WHERE category = 'Signature' AND slug = 'opening-ceremony'")
             db.execute("UPDATE events SET category = 'Private' WHERE category = 'Signature' AND slug = 'surprise-room-decor'")
@@ -879,7 +883,7 @@ def ensure_initialized() -> None:
                 if existing_slugs == old_seed_slugs:
                     db.execute("DELETE FROM events")
                 for evt in DEFAULT_EVENTS:
-                    photos_json = f'["{evt["cover_url"]}"]' if evt.get("cover_url") else "[]"
+                    photos_json = json.dumps([evt["cover_url"]]) if evt.get("cover_url") else "[]"
                     db.execute(
                         """
                         INSERT INTO events (

@@ -1,7 +1,7 @@
-import hmac
 import io
 import json
-import mimetypes
+import math
+import re
 import secrets
 import zipfile
 from datetime import date, datetime, timedelta, timezone
@@ -25,6 +25,7 @@ from security import (
     OWNER_ID_RE,
     check_rate_limit,
     clean_text,
+    constant_time_eq,
     create_admin_session,
     create_password_reset_token,
     delete_session,
@@ -40,6 +41,7 @@ from security import (
     normalize_https_url,
     record_rate_attempt,
     reset_rate_limit,
+    resolve_safe_base_url,
     revoke_all_sessions,
     safe_embed_video_url,
     send_booking_alert_email,
@@ -59,7 +61,60 @@ from pdf_util import build_payment_receipt_pdf, build_quotation_pdf
 app = Flask(__name__)
 app.config["SECRET_KEY"] = config.SECRET_KEY
 app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = config.COOKIE_SECURE
 app.jinja_env.autoescape = True
+
+MEDIA_MIME_BY_EXT = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+}
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_SAFE_DOWNLOAD_NAME_RE = re.compile(r"[^A-Za-z0-9._\-]")
+_MAX_MONEY_VALUE = 1_000_000_000.0
+_MAX_QTY_VALUE = 1_000_000.0
+
+
+def _parse_finite_float(raw: object, min_val: float = 0.0, max_val: float = _MAX_MONEY_VALUE) -> float:
+    val = float(raw)
+    if not math.isfinite(val) or val < min_val or val > max_val:
+        raise ValueError(f"Value must be a finite number between {min_val:g} and {max_val:,.0f}.")
+    return round(val, 2)
+
+
+def _is_valid_iso_date(value: str) -> bool:
+    if not value or not _ISO_DATE_RE.match(value):
+        return False
+    try:
+        date.fromisoformat(value)
+        return True
+    except ValueError:
+        return False
+
+
+def _safe_download_filename(name: str, fallback: str = "download") -> str:
+    cleaned = _SAFE_DOWNLOAD_NAME_RE.sub("", name or "")
+    return cleaned[:100] or fallback
+
+
+def _is_admin_page_path(path: str) -> bool:
+    return path == config.ADMIN_PATH or path.startswith(config.ADMIN_PATH + "/")
+
+
+def _is_admin_api_path(path: str) -> bool:
+    return path == "/api/admin" or path.startswith("/api/admin/")
+
+
+def _safe_url_or_empty(raw: str) -> str:
+    s = (raw or "").strip()
+    return s if (s and is_safe_url(s)) else ""
 
 PUBLIC_SETTING_KEYS = {
     "brand_name",
@@ -113,6 +168,14 @@ EDITABLE_URL_KEYS = {
     "google_meet_url",
 }
 
+SETTING_MAX_LENGTHS = {
+    "terms_content": 8000,
+    "cancellation_content": 8000,
+    "about_page_body": 8000,
+    "currency_symbol": 8,
+    "brand_monogram": 4,
+}
+
 VALID_BOOKING_STATUSES = {"pending", "confirmed", "cancelled"}
 VALID_PAYMENT_METHODS = {"UPI", "Bank Transfer", "Card", "Cash", "Cheque", "Other"}
 VALID_MEDIA_TYPES = {"image", "video", "embed"}
@@ -124,7 +187,10 @@ def _load_settings(db) -> dict[str, str]:
     for r in rows:
         key = r["key"]
         if key in PUBLIC_SETTING_KEYS:
-            out[key] = r["value"]
+            val = r["value"]
+            if key in EDITABLE_URL_KEYS and val and not is_safe_url(val):
+                val = ""
+            out[key] = val
     return out
 
 
@@ -148,7 +214,9 @@ def _parse_event_photos(row: dict) -> list[str]:
 def _serialize_event(row: dict) -> dict:
     deliverables = [d.strip() for d in (row.get("deliverables") or "").split("|") if d.strip()]
     photos = _parse_event_photos(row)
-    cover = photos[0] if photos else (row.get("cover_url") or "")
+    cover = photos[0] if photos else _safe_url_or_empty(row.get("cover_url") or "")
+    raw_video = row.get("video_url") or ""
+    safe_video = _safe_url_or_empty(raw_video)
     return {
         "id": row["id"],
         "slug": row["slug"],
@@ -162,8 +230,8 @@ def _serialize_event(row: dict) -> dict:
         "deliverables_raw": row.get("deliverables") or "",
         "cover_url": cover,
         "photos": photos,
-        "video_url": row.get("video_url") or "",
-        "embed_video_url": safe_embed_video_url(row.get("video_url") or "") or "",
+        "video_url": safe_video,
+        "embed_video_url": safe_embed_video_url(safe_video) or "",
         "is_owner_event": bool(row.get("is_owner_event", 1)),
         "is_featured": bool(row.get("is_featured")),
         "is_published": bool(row.get("is_published", 1)),
@@ -173,7 +241,7 @@ def _serialize_event(row: dict) -> dict:
 
 def _serialize_gallery_item(row: dict) -> dict:
     media_type = row.get("media_type") or "image"
-    media_url = row.get("media_url") or ""
+    media_url = _safe_url_or_empty(row.get("media_url") or "")
     embed_url = safe_embed_video_url(media_url) if media_type in ("embed", "video") else None
     return {
         "id": row["id"],
@@ -182,7 +250,7 @@ def _serialize_gallery_item(row: dict) -> dict:
         "media_type": "embed" if embed_url else media_type,
         "media_url": media_url,
         "embed_url": embed_url or "",
-        "thumbnail_url": row.get("thumbnail_url") or "",
+        "thumbnail_url": _safe_url_or_empty(row.get("thumbnail_url") or ""),
         "caption": row.get("caption") or "",
         "event_tag": row.get("event_tag") or "",
         "is_featured": bool(row.get("is_featured")),
@@ -235,23 +303,30 @@ def _parse_quotation_items(raw_json: object) -> list[dict]:
             continue
         desc = clean_text(item.get("description"), 140)
         try:
-            qty = max(0.0, float(item.get("qty") or 1))
+            qty = _parse_finite_float(item.get("qty", 1), min_val=0.0, max_val=_MAX_QTY_VALUE)
         except (TypeError, ValueError):
             qty = 1.0
         try:
-            rate = max(0.0, float(item.get("rate") or 0))
+            rate = _parse_finite_float(item.get("rate", 0), min_val=0.0, max_val=_MAX_MONEY_VALUE)
         except (TypeError, ValueError):
             rate = 0.0
         if desc:
-            out.append({"description": desc, "qty": round(qty, 2), "rate": round(rate, 2), "amount": round(qty * rate, 2)})
+            amt = round(qty * rate, 2)
+            if not math.isfinite(amt) or amt > _MAX_MONEY_VALUE:
+                amt = _MAX_MONEY_VALUE
+            out.append({"description": desc, "qty": qty, "rate": rate, "amount": amt})
     return out
 
 
 def _attach_payments_to_bookings(db, bookings: list[dict]) -> list[dict]:
     if not bookings:
         return []
+    booking_ids = [int(b["id"]) for b in bookings]
+    placeholders = ",".join("?" for _ in booking_ids)
     payments_rows = db.fetchall(
-        "SELECT id, booking_id, amount, payment_date, method, reference, note, created_at FROM booking_payments ORDER BY payment_date DESC, id DESC"
+        f"SELECT id, booking_id, amount, payment_date, method, reference, note, created_at "
+        f"FROM booking_payments WHERE booking_id IN ({placeholders}) ORDER BY payment_date DESC, id DESC",
+        tuple(booking_ids),
     )
     by_booking: dict[int, list[dict]] = {}
     for p in payments_rows:
@@ -290,7 +365,7 @@ def _attach_payments_to_bookings(db, bookings: list[dict]) -> list[dict]:
                 "venue": b["venue"],
                 "budget": b.get("budget") or "",
                 "notes": b.get("notes") or "",
-                "reference_photo_url": b.get("reference_photo_url") or "",
+                "reference_photo_url": _safe_url_or_empty(b.get("reference_photo_url") or ""),
                 "status": b["status"],
                 "total_amount": total_amount,
                 "quotation_items": _parse_quotation_items(b.get("quotation_items_json")),
@@ -372,8 +447,14 @@ def apply_security_headers(resp: Response) -> Response:
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"
     if config.COOKIE_SECURE:
         resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
+    if request.path.startswith("/media/"):
+        resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return resp
 
     csp = (
         "default-src 'self'; "
@@ -391,9 +472,11 @@ def apply_security_headers(resp: Response) -> Response:
     )
     resp.headers["Content-Security-Policy"] = csp
 
-    if request.path.startswith("/api/admin") or request.path.startswith(config.ADMIN_PATH):
+    if _is_admin_api_path(request.path) or _is_admin_page_path(request.path):
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         resp.headers["Pragma"] = "no-cache"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow"
     elif request.path in ("/", "/events", "/about", "/site", "/terms", "/cancellation", "/api/public/site"):
         resp.headers["Cache-Control"] = "no-cache, must-revalidate"
     return resp
@@ -424,7 +507,7 @@ def handle_500(_err):
 
 @app.route("/robots.txt")
 def robots_txt():
-    body = "User-agent: *\nDisallow: /admin\nDisallow: /api/admin\n"
+    body = "User-agent: *\nDisallow: /api/\n"
     return Response(body, mimetype="text/plain")
 
 
@@ -512,9 +595,10 @@ def serve_uploaded_media(filename: str):
     path = resolve_local_media_path(filename)
     if not path:
         return ("Not found", 404)
-    mime, _ = mimetypes.guess_type(str(path))
-    resp = send_file(str(path), mimetype=mime or "application/octet-stream", as_attachment=False)
+    mime = MEDIA_MIME_BY_EXT.get(path.suffix.lower(), "application/octet-stream")
+    resp = send_file(str(path), mimetype=mime, as_attachment=False)
     resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     resp.headers["Cache-Control"] = "public, max-age=86400"
     return resp
 
@@ -624,54 +708,76 @@ def api_create_booking():
             return jsonify({"error": "Please review the highlighted fields.", "fields": errors}), 400
 
         reference_photo_url = ""
+        saved_local_filename = ""
         if ref_file and ref_file.filename:
-            raw_bytes = ref_file.read()
+            raw_bytes = ref_file.read(config.MAX_REF_IMAGE_BYTES + 1)
             try:
                 ext, content_type = detect_and_validate_media(ref_file.filename, raw_bytes, kind="ref_image")
-                reference_photo_url, _backend = save_uploaded_media(raw_bytes, ext, content_type, folder="theme_refs")
             except ValueError as exc:
                 return jsonify({"error": str(exc), "fields": {"theme_photo": str(exc)}}), 400
+            # Record rate attempt BEFORE persisting uploaded file to prevent storage abuse on errors
+            record_rate_attempt(
+                db,
+                bucket,
+                max_attempts=config.BOOKING_MAX_PER_WINDOW,
+                window_minutes=config.BOOKING_WINDOW_MINUTES,
+                lockout_minutes=config.BOOKING_WINDOW_MINUTES,
+            )
+            try:
+                reference_photo_url, backend = save_uploaded_media(raw_bytes, ext, content_type, folder="theme_refs")
+                if backend == "local" and reference_photo_url.startswith("/media/"):
+                    saved_local_filename = reference_photo_url.split("/media/", 1)[1]
             except Exception:
                 return jsonify({"error": "Could not store theme reference photo. Please try again."}), 502
+        else:
+            record_rate_attempt(
+                db,
+                bucket,
+                max_attempts=config.BOOKING_MAX_PER_WINDOW,
+                window_minutes=config.BOOKING_WINDOW_MINUTES,
+                lockout_minutes=config.BOOKING_WINDOW_MINUTES,
+            )
 
-        record_rate_attempt(
-            db,
-            bucket,
-            max_attempts=config.BOOKING_MAX_PER_WINDOW,
-            window_minutes=config.BOOKING_WINDOW_MINUTES,
-            lockout_minutes=config.BOOKING_WINDOW_MINUTES,
-        )
-
-        ref_code = f"DEP-{datetime.now(timezone.utc).year}-{secrets.token_hex(2).upper()}{secrets.token_hex(1).upper()}"
+        ref_code = f"DEP-{datetime.now(timezone.utc).year}-{secrets.token_hex(4).upper()}"
         now = utc_now_iso()
 
-        db.execute(
-            """
-            INSERT INTO bookings (
-                reference_code, client_name, client_email, email_verified, client_phone, city,
-                event_type, event_date, extra_dates, venue, budget, notes,
-                reference_photo_url, status, total_amount, internal_notes,
-                ip_address, created_at, updated_at
-            ) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, '', ?, ?, ?)
-            """,
-            (
-                ref_code,
-                cleaned["client_name"],
-                cleaned["client_email"],
-                cleaned["client_phone"],
-                cleaned["city"],
-                cleaned["event_type"],
-                cleaned["event_date"],
-                cleaned["extra_dates"],
-                cleaned["venue"],
-                cleaned["budget"],
-                cleaned["notes"],
-                reference_photo_url,
-                ip,
-                now,
-                now,
-            ),
-        )
+        try:
+            db.execute(
+                """
+                INSERT INTO bookings (
+                    reference_code, client_name, client_email, email_verified, client_phone, city,
+                    event_type, event_date, extra_dates, venue, budget, notes,
+                    reference_photo_url, status, total_amount, internal_notes,
+                    ip_address, created_at, updated_at
+                ) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, '', ?, ?, ?)
+                """,
+                (
+                    ref_code,
+                    cleaned["client_name"],
+                    cleaned["client_email"],
+                    cleaned["client_phone"],
+                    cleaned["city"],
+                    cleaned["event_type"],
+                    cleaned["event_date"],
+                    cleaned["extra_dates"],
+                    cleaned["venue"],
+                    cleaned["budget"],
+                    cleaned["notes"],
+                    reference_photo_url,
+                    ip,
+                    now,
+                    now,
+                ),
+            )
+        except Exception:
+            if saved_local_filename:
+                orphan = resolve_local_media_path(saved_local_filename)
+                if orphan:
+                    try:
+                        orphan.unlink()
+                    except OSError:
+                        pass
+            raise
         settings = _load_settings(db)
         owner_row = db.fetchone("SELECT email FROM owner_account LIMIT 1")
         alert_email = config.OWNER_EMAIL_ENV or (owner_row["email"] if owner_row else "") or settings.get("contact_email", "")
@@ -728,7 +834,7 @@ def admin_page():
         brand_monogram=settings.get("brand_monogram", "DE"),
         logo_url=settings.get("logo_url", ""),
         needs_setup=(owner is None),
-        setup_requires_token=bool(config.IS_VERCEL),
+        setup_requires_token=bool(config.IS_PRODUCTION),
     )
 
 
@@ -741,14 +847,13 @@ def api_admin_status():
         email_enabled = bool(config.RESEND_API_KEY and config.RESET_EMAIL_FROM)
         env_recovery_enabled = bool(config.OWNER_RECOVERY_CODE_ENV and len(config.OWNER_RECOVERY_CODE_ENV) >= 8)
 
-    persistence_info = {
-        "database": "postgres" if USING_POSTGRES else "sqlite-local",
-        "media_storage": "vercel-blob" if config.BLOB_READ_WRITE_TOKEN else "local-disk",
-        "is_vercel": config.IS_VERCEL,
-        "ephemeral_warning": bool(config.IS_VERCEL and (not USING_POSTGRES or not config.BLOB_READ_WRITE_TOKEN)),
-    }
-
     if session_row and owner:
+        persistence_info = {
+            "database": "postgres" if USING_POSTGRES else "sqlite-local",
+            "media_storage": "vercel-blob" if config.BLOB_READ_WRITE_TOKEN else "local-disk",
+            "is_vercel": config.IS_VERCEL,
+            "ephemeral_warning": bool(config.IS_VERCEL and (not USING_POSTGRES or not config.BLOB_READ_WRITE_TOKEN)),
+        }
         return jsonify(
             {
                 "needs_setup": False,
@@ -764,12 +869,9 @@ def api_admin_status():
     return jsonify(
         {
             "needs_setup": owner is None,
-            "setup_requires_token": bool(config.IS_VERCEL),
-            "setup_locked": bool(owner is None and config.IS_VERCEL and not config.SETUP_TOKEN),
+            "setup_requires_token": bool(config.IS_PRODUCTION),
+            "setup_locked": bool(owner is None and config.IS_PRODUCTION and not config.SETUP_TOKEN),
             "authenticated": False,
-            "email_reset_enabled": email_enabled,
-            "env_recovery_enabled": env_recovery_enabled,
-            "persistence": persistence_info,
         }
     )
 
@@ -781,6 +883,7 @@ def api_admin_setup():
 
     data = _get_json_body()
     ip = get_client_ip(request)
+    setup_bucket = f"setup:{ip}"
 
     with get_db() as db:
         existing = db.fetchone("SELECT id FROM owner_account LIMIT 1")
@@ -788,16 +891,28 @@ def api_admin_setup():
             return jsonify({"error": "Owner account is already configured."}), 409
 
         # In production/Vercel, protect first-time setup with SETUP_TOKEN env var
-        if config.IS_VERCEL:
+        if config.IS_PRODUCTION:
+            allowed_setup, wait_setup = check_rate_limit(db, setup_bucket)
+            if not allowed_setup:
+                resp = jsonify({"error": "Too many failed setup attempts. Please try again later."})
+                resp.status_code = 429
+                resp.headers["Retry-After"] = str(wait_setup)
+                return resp
             if not config.SETUP_TOKEN:
                 return jsonify(
                     {
-                        "error": "Set OWNER_ID and OWNER_PASSWORD (or SETUP_TOKEN) in Vercel Environment Variables first."
+                        "error": "Initial setup is locked until server setup credentials are configured."
                     }
                 ), 403
             provided_setup = clean_text(data.get("setup_token"), 200)
-            if not provided_setup or not hmac.compare_digest(provided_setup, config.SETUP_TOKEN):
-                record_rate_attempt(db, f"setup:{ip}", 5, 15, 15)
+            if not provided_setup or not constant_time_eq(provided_setup, config.SETUP_TOKEN):
+                locked, _rem, wait = record_rate_attempt(db, setup_bucket, 5, 15, 15)
+                log_audit(db, "anonymous", "setup_failed", "Invalid setup token", ip)
+                if locked:
+                    resp = jsonify({"error": "Too many failed setup attempts. Temporarily locked."})
+                    resp.status_code = 429
+                    resp.headers["Retry-After"] = str(wait)
+                    return resp
                 return jsonify({"error": "Invalid setup token."}), 403
 
         owner_id = clean_text(data.get("owner_id"), 48)
@@ -814,13 +929,21 @@ def api_admin_setup():
 
         plain_codes, hashed_codes = generate_recovery_codes(6)
         now = utc_now_iso()
-        db.execute(
-            """
-            INSERT INTO owner_account (owner_id, email, password_hash, recovery_codes_json, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (owner_id, email, hash_password(password), json.dumps(hashed_codes), now, now),
-        )
+        # Re-check singleton right before inserting to minimize race window
+        if db.fetchone("SELECT id FROM owner_account LIMIT 1"):
+            return jsonify({"error": "Owner account is already configured."}), 409
+        try:
+            db.execute(
+                """
+                INSERT INTO owner_account (owner_id, email, password_hash, recovery_codes_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (owner_id, email, hash_password(password), json.dumps(hashed_codes), now, now),
+            )
+        except Exception:
+            db.rollback()
+            return jsonify({"error": "Owner account is already configured."}), 409
+        reset_rate_limit(db, setup_bucket)
         raw_session, csrf_token = create_admin_session(db, owner_id, ip, request.headers.get("User-Agent", ""))
         log_audit(db, owner_id, "owner_setup_completed", "Initial owner account configured", ip)
 
@@ -847,6 +970,7 @@ def api_admin_login():
     owner_id = clean_text(data.get("owner_id"), 48)
     password = str(data.get("password") or "")
     ip = get_client_ip(request)
+    old_session_token = request.cookies.get(config.SESSION_COOKIE_NAME, "")
 
     ip_bucket = f"login_ip:{ip}"
     id_bucket = f"login_id:{owner_id.lower() or 'blank'}"
@@ -871,7 +995,7 @@ def api_admin_login():
             resp.headers["Retry-After"] = str(wait)
             return resp
 
-        id_matches = hmac.compare_digest(owner["owner_id"].lower(), owner_id.lower())
+        id_matches = constant_time_eq(owner["owner_id"].lower(), owner_id.lower())
         pw_matches = verify_password(owner["password_hash"], password)
 
         if not (id_matches and pw_matches):
@@ -898,6 +1022,8 @@ def api_admin_login():
 
         reset_rate_limit(db, ip_bucket)
         reset_rate_limit(db, id_bucket)
+        if old_session_token:
+            delete_session(db, old_session_token)
         raw_session, csrf_token = create_admin_session(db, owner["owner_id"], ip, request.headers.get("User-Agent", ""))
         log_audit(db, owner["owner_id"], "login_success", "Owner signed in", ip)
 
@@ -950,16 +1076,19 @@ def api_admin_forgot_password():
         owner = db.fetchone("SELECT * FROM owner_account LIMIT 1")
         if owner and identifier:
             matches = (
-                hmac.compare_digest(owner["owner_id"].lower(), identifier)
-                or hmac.compare_digest(owner["email"].lower(), identifier)
+                constant_time_eq(owner["owner_id"].lower(), identifier)
+                or constant_time_eq(owner["email"].lower(), identifier)
             )
             if matches and config.RESEND_API_KEY and config.RESET_EMAIL_FROM:
-                token = create_password_reset_token(db, owner["owner_id"])
-                base_url = config.PUBLIC_SITE_URL or request.host_url.rstrip("/")
-                reset_url = f"{base_url}{config.ADMIN_PATH}?reset_token={token}"
-                settings = _load_settings(db)
-                sent = send_reset_email(owner["email"], reset_url, settings.get("brand_name", "Different Event Planner"))
-                log_audit(db, owner["owner_id"], "password_reset_email", f"Email sent={sent}", ip)
+                base_url = resolve_safe_base_url(request)
+                if base_url:
+                    token = create_password_reset_token(db, owner["owner_id"])
+                    reset_url = f"{base_url}{config.ADMIN_PATH}?reset_token={token}"
+                    settings = _load_settings(db)
+                    sent = send_reset_email(owner["email"], reset_url, settings.get("brand_name", "Different Event Planner"))
+                    log_audit(db, owner["owner_id"], "password_reset_email", f"Email sent={sent}", ip)
+                else:
+                    log_audit(db, owner["owner_id"], "password_reset_blocked", "PUBLIC_SITE_URL/ALLOWED_HOSTS not configured", ip)
             elif matches:
                 log_audit(db, owner["owner_id"], "password_reset_requested", "Email provider not configured", ip)
 
@@ -983,7 +1112,7 @@ def api_admin_reset_password():
 
     data = _get_json_body()
     ip = get_client_ip(request)
-    bucket = f"reset:{ip}"
+    ip_bucket = f"reset:{ip}"
 
     reset_token = clean_text(data.get("reset_token"), 200)
     owner_id = clean_text(data.get("owner_id"), 48)
@@ -995,16 +1124,19 @@ def api_admin_reset_password():
         return jsonify({"error": pw_err}), 400
 
     with get_db() as db:
-        allowed, wait = check_rate_limit(db, bucket)
-        if not allowed:
+        owner = db.fetchone("SELECT * FROM owner_account LIMIT 1")
+        if not owner:
+            return jsonify({"error": "Owner account is not configured."}), 400
+
+        acct_bucket = f"reset_acct:{owner['owner_id'].lower()}"
+        allowed_ip, wait_ip = check_rate_limit(db, ip_bucket)
+        allowed_acct, wait_acct = check_rate_limit(db, acct_bucket)
+        if not allowed_ip or not allowed_acct:
+            wait = max(wait_ip, wait_acct)
             resp = jsonify({"error": f"Too many failed reset attempts. Locked for {max(1, (wait + 59) // 60)} minute(s)."})
             resp.status_code = 429
             resp.headers["Retry-After"] = str(wait)
             return resp
-
-        owner = db.fetchone("SELECT * FROM owner_account LIMIT 1")
-        if not owner:
-            return jsonify({"error": "Owner account is not configured."}), 400
 
         verified = False
         method_used = ""
@@ -1026,30 +1158,37 @@ def api_admin_reset_password():
                     verified = True
                     method_used = "email_token"
         elif recovery_code and owner_id:
-            if hmac.compare_digest(owner["owner_id"].lower(), owner_id.lower()):
+            if constant_time_eq(owner["owner_id"].lower(), owner_id.lower()):
                 if verify_and_consume_recovery_code(db, owner, recovery_code):
                     verified = True
                     method_used = "recovery_code"
 
         if not verified:
-            locked, rem, wait = record_rate_attempt(
-                db, bucket, config.RESET_MAX_ATTEMPTS, config.RESET_WINDOW_MINUTES, config.LOGIN_LOCKOUT_MINUTES
+            locked_ip, rem_ip, wait1 = record_rate_attempt(
+                db, ip_bucket, config.RESET_MAX_ATTEMPTS, config.RESET_WINDOW_MINUTES, config.LOGIN_LOCKOUT_MINUTES
+            )
+            locked_acct, rem_acct, wait2 = record_rate_attempt(
+                db, acct_bucket, config.RESET_MAX_ATTEMPTS * 2, config.RESET_WINDOW_MINUTES, config.LOGIN_LOCKOUT_MINUTES
             )
             log_audit(db, owner_id or "unknown", "password_reset_failed", "Invalid token or recovery code", ip)
-            if locked:
+            if locked_ip or locked_acct:
+                wait = max(wait1, wait2)
                 resp = jsonify({"error": "Too many failed reset attempts. Temporarily locked."})
                 resp.status_code = 429
                 resp.headers["Retry-After"] = str(wait)
                 return resp
+            rem = min(rem_ip, rem_acct)
             return jsonify({"error": f"Invalid or expired reset token / recovery code. ({rem} attempt(s) left.)"}), 401
 
-        reset_rate_limit(db, bucket)
+        reset_rate_limit(db, ip_bucket)
+        reset_rate_limit(db, acct_bucket)
         reset_rate_limit(db, f"login_ip:{ip}")
         reset_rate_limit(db, f"login_id:{owner['owner_id'].lower()}")
         db.execute(
             "UPDATE owner_account SET password_hash = ?, updated_at = ? WHERE id = ?",
             (hash_password(new_password), utc_now_iso(), owner["id"]),
         )
+        db.execute("DELETE FROM password_reset_tokens WHERE owner_id = ?", (owner["owner_id"],))
         revoke_all_sessions(db, owner["owner_id"])
         log_audit(db, owner["owner_id"], "password_reset_success", f"Method: {method_used}", ip)
 
@@ -1234,11 +1373,9 @@ def api_admin_update_booking(session_row, booking_id: int):
         new_total = float(existing.get("total_amount") or 0)
         if "total_amount" in data:
             try:
-                new_total = round(float(data.get("total_amount")), 2)
-                if new_total < 0 or new_total > 1000000000:
-                    return jsonify({"error": "Contract amount must be between 0 and 1,000,000,000."}), 400
+                new_total = _parse_finite_float(data.get("total_amount"), min_val=0.0, max_val=_MAX_MONEY_VALUE)
             except (TypeError, ValueError):
-                return jsonify({"error": "Invalid contract amount."}), 400
+                return jsonify({"error": "Contract amount must be a finite number between 0 and 1,000,000,000."}), 400
 
         new_internal = existing.get("internal_notes") or ""
         if "internal_notes" in data:
@@ -1249,7 +1386,7 @@ def api_admin_update_booking(session_row, booking_id: int):
             parsed_items = _parse_quotation_items(data.get("quotation_items"))
             new_items_json = json.dumps(parsed_items)
             if parsed_items and "total_amount" not in data:
-                new_total = round(sum(x["amount"] for x in parsed_items), 2)
+                new_total = round(min(_MAX_MONEY_VALUE, sum(x["amount"] for x in parsed_items)), 2)
 
         db.execute(
             """
@@ -1316,11 +1453,9 @@ def api_admin_add_payment(session_row, booking_id: int):
     ip = get_client_ip(request)
 
     try:
-        amount = round(float(data.get("amount")), 2)
+        amount = _parse_finite_float(data.get("amount"), min_val=0.01, max_val=_MAX_MONEY_VALUE)
     except (TypeError, ValueError):
-        return jsonify({"error": "Please enter a valid payment amount."}), 400
-    if amount <= 0 or amount > 1000000000:
-        return jsonify({"error": "Payment amount must be greater than 0."}), 400
+        return jsonify({"error": "Please enter a valid finite payment amount greater than 0."}), 400
 
     method = clean_text(data.get("method"), 40)
     if method not in VALID_PAYMENT_METHODS:
@@ -1330,9 +1465,7 @@ def api_admin_add_payment(session_row, booking_id: int):
     reference = clean_text(data.get("reference"), 100)
     note = clean_text(data.get("note"), 300)
 
-    try:
-        datetime.fromisoformat(payment_date)
-    except ValueError:
+    if not _is_valid_iso_date(payment_date):
         return jsonify({"error": "Invalid payment date (use YYYY-MM-DD)."}), 400
 
     with get_db() as db:
@@ -1421,9 +1554,7 @@ def api_admin_edit_booking(session_row, booking_id: int):
 
         if len(client_name) < 2 or len(event_type) < 2 or len(venue) < 2:
             return jsonify({"error": "Name, event type, and venue are required."}), 400
-        try:
-            datetime.fromisoformat(event_date)
-        except ValueError:
+        if not _is_valid_iso_date(event_date):
             return jsonify({"error": "Invalid event date (use YYYY-MM-DD)."}), 400
 
         status = clean_text(data.get("status", existing["status"]), 20).lower()
@@ -1432,11 +1563,13 @@ def api_admin_edit_booking(session_row, booking_id: int):
 
         q_items = _parse_quotation_items(data.get("quotation_items", existing.get("quotation_items_json")))
         try:
-            total_amount = round(float(data.get("total_amount", existing.get("total_amount") or 0)), 2)
-            if total_amount < 0:
-                return jsonify({"error": "Total amount cannot be negative."}), 400
+            total_amount = _parse_finite_float(
+                data.get("total_amount", existing.get("total_amount") or 0),
+                min_val=0.0,
+                max_val=_MAX_MONEY_VALUE,
+            )
         except (TypeError, ValueError):
-            return jsonify({"error": "Invalid total amount."}), 400
+            return jsonify({"error": "Total amount must be a finite number between 0 and 1,000,000,000."}), 400
 
         db.execute(
             """
@@ -1474,7 +1607,7 @@ def api_admin_booking_quotation_pdf(session_row, booking_id: int):
         booking=booking,
         contact_email=settings.get("contact_email", ""),
     )
-    filename = f"quotation-{booking['reference_code']}.pdf"
+    filename = _safe_download_filename(f"quotation-{booking['reference_code']}.pdf", "quotation.pdf")
     return Response(
         pdf_bytes,
         mimetype="application/pdf",
@@ -1504,22 +1637,32 @@ def api_admin_booking_ics(session_row, booking_id: int):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
     def ics_esc(val: str) -> str:
-        return (val or "").replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
+        s = (val or "").replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
+        return s.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
+
+    def ics_id_esc(val: str) -> str:
+        return re.sub(r"[^A-Za-z0-9.\-_ ]", "", val or "")[:80] or "DEP"
 
     summary = f"{b['event_type']} - {b['client_name']} ({b['reference_code']})"
-    desc = f"Client: {b['client_name']}\\nMobile: {b.get('client_phone','')}\\nVenue: {b['venue']}\\nCity: {b.get('city','')}\\nNotes: {b.get('notes','')}"
+    desc_raw = (
+        f"Client: {b['client_name']}\n"
+        f"Mobile: {b.get('client_phone', '')}\n"
+        f"Venue: {b['venue']}\n"
+        f"City: {b.get('city', '')}\n"
+        f"Notes: {b.get('notes', '')}"
+    )
     ics = (
         "BEGIN:VCALENDAR\r\n"
         "VERSION:2.0\r\n"
-        f"PRODID:-//{settings.get('brand_name', 'Different Event Planner')}//EN\r\n"
+        f"PRODID:-//{ics_id_esc(settings.get('brand_name', 'Different Event Planner'))}//EN\r\n"
         "BEGIN:VEVENT\r\n"
-        f"UID:{b['reference_code']}@differenteventplanner\r\n"
+        f"UID:{ics_id_esc(b['reference_code'])}@differenteventplanner\r\n"
         f"DTSTAMP:{stamp}\r\n"
         f"DTSTART;VALUE=DATE:{dt_start}\r\n"
         f"DTEND;VALUE=DATE:{dt_end}\r\n"
         f"SUMMARY:{ics_esc(summary)}\r\n"
         f"LOCATION:{ics_esc(b['venue'])}\r\n"
-        f"DESCRIPTION:{desc}\r\n"
+        f"DESCRIPTION:{ics_esc(desc_raw)}\r\n"
         "BEGIN:VALARM\r\n"
         "TRIGGER:-P1D\r\n"
         "ACTION:DISPLAY\r\n"
@@ -1528,11 +1671,12 @@ def api_admin_booking_ics(session_row, booking_id: int):
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n"
     )
+    filename = _safe_download_filename(f"{b['reference_code']}.ics", "event.ics")
     return Response(
         ics.encode("utf-8"),
         mimetype="text/calendar",
         headers={
-            "Content-Disposition": f'attachment; filename="{b["reference_code"]}.ics"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",
         },
     )
@@ -1554,7 +1698,7 @@ def api_admin_booking_receipt_pdf(session_row, booking_id: int):
         booking=booking,
         contact_email=settings.get("contact_email", ""),
     )
-    filename = f"payment-receipt-{booking['reference_code']}.pdf"
+    filename = _safe_download_filename(f"payment-receipt-{booking['reference_code']}.pdf", "payment-receipt.pdf")
     return Response(
         pdf_bytes,
         mimetype="application/pdf",
@@ -1593,10 +1737,13 @@ def api_admin_backup(session_row):
         zf.writestr("documents/terms_and_conditions.txt", settings.get("terms_content", ""))
         zf.writestr("documents/cancellation_policy.txt", settings.get("cancellation_content", ""))
 
-        # Include local uploaded photos & videos
+        # Include local uploaded photos & videos (guard against symlinks escaping UPLOAD_DIR)
         if config.UPLOAD_DIR.is_dir():
+            upload_root = config.UPLOAD_DIR.resolve()
             for fp in sorted(config.UPLOAD_DIR.iterdir()):
-                if not fp.is_file():
+                if fp.is_symlink() or not fp.is_file():
+                    continue
+                if fp.resolve().parent != upload_root:
                     continue
                 lower = fp.name.lower()
                 if lower.endswith(photo_exts):
@@ -1611,8 +1758,13 @@ def api_admin_backup(session_row):
         # Also include static images referenced by events/gallery
         static_img_dir = config.BASE_DIR / "static" / "images"
         if static_img_dir.is_dir():
+            static_root = static_img_dir.resolve()
             for fp in sorted(static_img_dir.iterdir()):
-                if fp.is_file() and fp.name.lower().endswith(photo_exts):
+                if fp.is_symlink() or not fp.is_file():
+                    continue
+                if fp.resolve().parent != static_root:
+                    continue
+                if fp.name.lower().endswith(photo_exts):
                     arc = f"photos/default_{fp.name}"
                     zf.write(fp, arcname=arc)
                     included_photos.append(arc)
@@ -1656,7 +1808,8 @@ def api_admin_upload(session_row):
     if not uploaded or not uploaded.filename:
         return jsonify({"error": "Please select a file to upload."}), 400
 
-    raw_bytes = uploaded.read()
+    max_read = config.MAX_LOGO_BYTES if kind == "logo" else max(config.MAX_IMAGE_BYTES, config.MAX_VIDEO_BYTES)
+    raw_bytes = uploaded.read(max_read + 1)
     try:
         ext, content_type = detect_and_validate_media(uploaded.filename, raw_bytes, kind=kind)
     except ValueError as exc:
@@ -1665,8 +1818,8 @@ def api_admin_upload(session_row):
     folder = "logo" if kind == "logo" else ("events" if request.form.get("folder") == "events" else "gallery")
     try:
         public_url, backend = save_uploaded_media(raw_bytes, ext, content_type, folder=folder)
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 502
+    except Exception:
+        return jsonify({"error": "Could not store uploaded media. Please try again."}), 502
 
     media_type = "video" if ext in config.ALLOWED_VIDEO_EXTS else "image"
     with get_db() as db:
@@ -1734,9 +1887,9 @@ def api_admin_create_event(session_row):
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     try:
-        starting_price = max(0.0, float(data.get("starting_price") or 0))
+        starting_price = _parse_finite_float(data.get("starting_price") or 0, min_val=0.0, max_val=_MAX_MONEY_VALUE)
     except (TypeError, ValueError):
-        return jsonify({"error": "Starting price must be a valid number."}), 400
+        return jsonify({"error": "Starting price must be a valid finite number."}), 400
     try:
         sort_order = int(data.get("sort_order") or 0)
     except (TypeError, ValueError):
@@ -1788,9 +1941,9 @@ def api_admin_update_event(session_row, event_id: int):
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     try:
-        starting_price = max(0.0, float(data.get("starting_price") or 0))
+        starting_price = _parse_finite_float(data.get("starting_price") or 0, min_val=0.0, max_val=_MAX_MONEY_VALUE)
     except (TypeError, ValueError):
-        return jsonify({"error": "Starting price must be a valid number."}), 400
+        return jsonify({"error": "Starting price must be a valid finite number."}), 400
     try:
         sort_order = int(data.get("sort_order") or 0)
     except (TypeError, ValueError):
@@ -2034,7 +2187,7 @@ def api_admin_update_settings(session_row):
         for key, raw_val in data.items():
             if key not in PUBLIC_SETTING_KEYS:
                 continue
-            max_len = 8000 if key in ("terms_content", "cancellation_content", "about_page_body") else 1000
+            max_len = SETTING_MAX_LENGTHS.get(key, 1000)
             val = clean_text(raw_val, max_len)
             if key in ("facebook_url", "snapchat_url", "linkedin_url", "google_meet_url") and val:
                 try:
@@ -2064,10 +2217,20 @@ def api_admin_update_account(session_row):
     new_email = clean_text(data.get("email"), 160).lower()
     new_pw = str(data.get("new_password") or "")
     ip = get_client_ip(request)
+    pw_bucket = f"pw_confirm:{session_row['owner_id'].lower()}"
 
     with get_db() as db:
+        allowed, wait = check_rate_limit(db, pw_bucket)
+        if not allowed:
+            resp = jsonify({"error": f"Too many failed password checks. Try again in {max(1, (wait + 59) // 60)} minute(s)."})
+            resp.status_code = 429
+            resp.headers["Retry-After"] = str(wait)
+            return resp
+
         owner = db.fetchone("SELECT * FROM owner_account LIMIT 1")
         if not owner or not verify_password(owner["password_hash"], current_pw):
+            record_rate_attempt(db, pw_bucket, config.LOGIN_MAX_ATTEMPTS, config.LOGIN_WINDOW_MINUTES, config.LOGIN_LOCKOUT_MINUTES)
+            log_audit(db, session_row["owner_id"], "account_update_failed", "Incorrect current password", ip)
             return jsonify({"error": "Current password is incorrect."}), 401
 
         target_id = new_owner_id or owner["owner_id"]
@@ -2084,11 +2247,13 @@ def api_admin_update_account(session_row):
                 return jsonify({"error": pw_err}), 400
             pw_hash = hash_password(new_pw)
 
+        reset_rate_limit(db, pw_bucket)
         db.execute(
             "UPDATE owner_account SET owner_id = ?, email = ?, password_hash = ?, updated_at = ? WHERE id = ?",
             (target_id, target_email, pw_hash, utc_now_iso(), owner["id"]),
         )
-        # Rotate session on security change
+        # Invalidate outstanding password reset tokens & rotate sessions on security change
+        db.execute("DELETE FROM password_reset_tokens WHERE owner_id IN (?, ?)", (owner["owner_id"], target_id))
         revoke_all_sessions(db, owner["owner_id"])
         raw_session, csrf_token = create_admin_session(db, target_id, ip, request.headers.get("User-Agent", ""))
         log_audit(db, target_id, "account_updated", "Owner profile/credentials updated", ip)
@@ -2105,10 +2270,21 @@ def api_admin_regenerate_codes(session_row):
     data = _get_json_body()
     current_pw = str(data.get("current_password") or "")
     ip = get_client_ip(request)
+    pw_bucket = f"pw_confirm:{session_row['owner_id'].lower()}"
     with get_db() as db:
+        allowed, wait = check_rate_limit(db, pw_bucket)
+        if not allowed:
+            resp = jsonify({"error": f"Too many failed password checks. Try again in {max(1, (wait + 59) // 60)} minute(s)."})
+            resp.status_code = 429
+            resp.headers["Retry-After"] = str(wait)
+            return resp
+
         owner = db.fetchone("SELECT * FROM owner_account LIMIT 1")
         if not owner or not verify_password(owner["password_hash"], current_pw):
+            record_rate_attempt(db, pw_bucket, config.LOGIN_MAX_ATTEMPTS, config.LOGIN_WINDOW_MINUTES, config.LOGIN_LOCKOUT_MINUTES)
+            log_audit(db, session_row["owner_id"], "recovery_regen_failed", "Incorrect current password", ip)
             return jsonify({"error": "Current password is required to regenerate recovery codes."}), 401
+        reset_rate_limit(db, pw_bucket)
         plain_codes, hashed_codes = generate_recovery_codes(6)
         db.execute(
             "UPDATE owner_account SET recovery_codes_json = ?, updated_at = ? WHERE id = ?",
@@ -2124,5 +2300,5 @@ ensure_initialized()
 if __name__ == "__main__":
     import os
 
-    debug_mode = os.environ.get("FLASK_DEBUG", "0") == "1"
+    debug_mode = (not config.IS_PRODUCTION) and (os.environ.get("FLASK_DEBUG", "0") == "1")
     app.run(host="127.0.0.1", port=5000, debug=debug_mode)

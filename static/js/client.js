@@ -37,7 +37,7 @@
         if (v === undefined || v === null || v === false) return;
         if (k === "className") node.className = v;
         else if (k === "textContent") node.textContent = v;
-        else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k.startsWith("on")) { if (typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v); }
         else if (v === true) node.setAttribute(k, "");
         else node.setAttribute(k, String(v));
       });
@@ -186,13 +186,16 @@
       if (!title || !body) return;
       title.textContent = evt.title;
       body.replaceChildren();
-      if (evt.cover_url) {
-        body.appendChild(el("img", { src: safeUrl(evt.cover_url), alt: evt.title, style: "width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:1rem;" }));
+      const coverSafe = safeUrl(evt.cover_url);
+      if (coverSafe) {
+        body.appendChild(el("img", { src: coverSafe, alt: evt.title, style: "width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:1rem;" }));
       }
-      if (evt.embed_video_url) {
-        body.appendChild(el("iframe", { src: safeUrl(evt.embed_video_url), title: `${evt.title} video`, style: "width:100%;aspect-ratio:16/9;border:0;border-radius:1rem;", allowFullscreen: true }));
-      } else if (evt.video_url) {
-        body.appendChild(el("video", { src: safeUrl(evt.video_url), controls: true, style: "width:100%;border-radius:1rem;" }));
+      const embedSafe = safeUrl(evt.embed_video_url);
+      const videoSafe = safeUrl(evt.video_url);
+      if (embedSafe) {
+        body.appendChild(el("iframe", { src: embedSafe, title: `${evt.title} video`, style: "width:100%;aspect-ratio:16/9;border:0;border-radius:1rem;", referrerpolicy: "strict-origin-when-cross-origin", allowFullscreen: true }));
+      } else if (videoSafe) {
+        body.appendChild(el("video", { src: videoSafe, controls: true, style: "width:100%;border-radius:1rem;" }));
       }
       body.appendChild(el("p", { style: "margin:0;color:var(--ink-body);line-height:1.7;", textContent: evt.description || evt.title }));
       body.appendChild(el("div", { style: "display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;padding-top:0.75rem;border-top:1px solid var(--hairline);" }, [
@@ -300,7 +303,8 @@
           successCard.querySelector(".js-ref-code").textContent = data.reference_code ? `Ref: ${data.reference_code}` : "";
           if (data.summary) successCard.querySelector(".js-success-summary").textContent = `${data.summary.event_type} · ${data.summary.event_date} · ${data.summary.venue}`;
           const waBtn = successCard.querySelector(".js-wa-order-link");
-          if (waBtn && data.whatsapp_order_url) { waBtn.href = data.whatsapp_order_url; waBtn.hidden = false; }
+          const safeWa = safeUrl(data.whatsapp_order_url);
+          if (waBtn && safeWa) { waBtn.href = safeWa; waBtn.hidden = false; }
           successCard.hidden = false;
         }
       } catch (_err) {
@@ -385,11 +389,20 @@
     const item = galleryItems[lbIdx];
     lbMedia.replaceChildren();
     if (item.media_type === "embed" && item.embed_url) {
-      lbMedia.appendChild(el("iframe", { src: safeUrl(item.embed_url), title: item.title || "Video", allowFullscreen: true, allow: "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" }));
+      const embedSafe = safeUrl(item.embed_url);
+      if (embedSafe) {
+        lbMedia.appendChild(el("iframe", { src: embedSafe, title: item.title || "Video", referrerpolicy: "strict-origin-when-cross-origin", allowFullscreen: true, allow: "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" }));
+      }
     } else if (item.media_type === "video") {
-      lbMedia.appendChild(el("video", { src: safeUrl(item.media_url), controls: true, playsInline: true }));
+      const videoSafe = safeUrl(item.media_url);
+      if (videoSafe) {
+        lbMedia.appendChild(el("video", { src: videoSafe, controls: true, playsInline: true }));
+      }
     } else {
-      lbMedia.appendChild(el("img", { src: safeUrl(item.media_url), alt: item.title || "Gallery photo" }));
+      const imgSafe = safeUrl(item.media_url);
+      if (imgSafe) {
+        lbMedia.appendChild(el("img", { src: imgSafe, alt: item.title || "Gallery photo" }));
+      }
     }
     if (document.getElementById("lightboxTag")) document.getElementById("lightboxTag").textContent = item.event_tag || item.category || "";
     if (document.getElementById("lightboxTitle")) document.getElementById("lightboxTitle").textContent = item.title || "";

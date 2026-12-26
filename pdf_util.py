@@ -1,4 +1,5 @@
 """Clean executive pure-Python PDF 1.4 generator for Quotations & Payment Receipts."""
+import math
 from typing import Iterable
 
 
@@ -15,6 +16,7 @@ def _pdf_escape(text: str) -> str:
         .replace("’", "'")
     )
     safe = safe.encode("ascii", errors="replace").decode("ascii")
+    safe = "".join(ch if 32 <= ord(ch) < 127 else " " for ch in safe)
     return safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
@@ -45,7 +47,13 @@ def build_quotation_pdf(
     cur_label = "INR " if currency == "₹" else (currency + " ")
 
     def fmt(val: float) -> str:
-        return f"{cur_label}{float(val or 0):,.2f}"
+        try:
+            num = float(val or 0)
+            if not math.isfinite(num):
+                num = 0.0
+        except (TypeError, ValueError):
+            num = 0.0
+        return f"{cur_label}{num:,.2f}"
 
     ops: list[str] = []
 
@@ -122,8 +130,14 @@ def build_quotation_pdf(
         rect(48, ry, 516, 21, 0.99, 0.99, 0.98)
         stroke_rect(48, ry, 516, 21, 0.90, 0.87, 0.83, 0.4)
         text_at(60, ry + 7, str(qi.get("description", ""))[:40], size=8)
-        text_at(320, ry + 7, f"{qi.get('qty', 1)} x {fmt(float(qi.get('rate') or 0))}", size=8, color=(0.35, 0.30, 0.26))
-        text_at(452, ry + 7, fmt(float(qi.get("amount") or 0)), size=8, bold=True)
+        try:
+            q_num = float(qi.get("qty", 1) or 0)
+            if not math.isfinite(q_num):
+                q_num = 0.0
+        except (TypeError, ValueError):
+            q_num = 0.0
+        text_at(320, ry + 7, f"{q_num:g} x {fmt(qi.get('rate') or 0)}", size=8, color=(0.35, 0.30, 0.26))
+        text_at(452, ry + 7, fmt(qi.get("amount") or 0), size=8, bold=True)
 
     rows = [
         ("Total Event Quotation", str(booking.get("status", "pending")).title(), fmt(total), (0.99, 0.99, 0.98)),

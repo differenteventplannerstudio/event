@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 from pathlib import Path
 
@@ -28,7 +29,17 @@ def _load_dotenv(env_path: Path) -> None:
 _load_dotenv(BASE_DIR / ".env")
 
 IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
-IS_PRODUCTION = IS_VERCEL or os.environ.get("FLASK_ENV") == "production" or os.environ.get("ENVIRONMENT") == "production"
+IS_PRODUCTION = (
+    IS_VERCEL
+    or os.environ.get("FLASK_ENV") == "production"
+    or os.environ.get("ENVIRONMENT") == "production"
+)
+TRUST_PROXY_HEADERS = IS_VERCEL or os.environ.get("TRUST_PROXY_HEADERS", "0") == "1"
+ALLOWED_HOSTS = {
+    h.strip().lower()
+    for h in os.environ.get("ALLOWED_HOSTS", "").split(",")
+    if h.strip()
+}
 
 # Secret key for session integrity / signed helpers.
 # On local dev, persist a generated secret in data/.secret_key so restarts don't drop sessions.
@@ -49,9 +60,15 @@ def _resolve_secret_key() -> str:
         if key_file.is_file():
             existing = key_file.read_text(encoding="utf-8").strip()
             if len(existing) >= 32:
+                try:
+                    os.chmod(key_file, 0o600)
+                except OSError:
+                    pass
                 return existing
         generated = secrets.token_hex(32)
-        key_file.write_text(generated, encoding="utf-8")
+        fd = os.open(str(key_file), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(generated)
         return generated
     except OSError:
         return secrets.token_hex(32)
@@ -66,6 +83,21 @@ RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
 RESET_EMAIL_FROM = os.environ.get("RESET_EMAIL_FROM", "").strip()
 PUBLIC_SITE_URL = os.environ.get("PUBLIC_SITE_URL", "").strip().rstrip("/")
 
+_SAFE_ADMIN_PATH_RE = re.compile(r"^/[A-Za-z0-9][A-Za-z0-9_\-/]*$")
+_RESERVED_ADMIN_PATHS = {
+    "/",
+    "/static",
+    "/api",
+    "/media",
+    "/events",
+    "/about",
+    "/terms",
+    "/cancellation",
+    "/site",
+    "/robots.txt",
+}
+
+
 def _normalize_admin_path() -> str:
     raw = os.environ.get("ADMIN_PATH", "").strip()
     if not raw:
@@ -73,10 +105,17 @@ def _normalize_admin_path() -> str:
     if not raw.startswith("/"):
         raw = "/" + raw
     raw = raw.rstrip("/")
-    # Safety: never allow root or /static as admin path
-    if not raw or raw in ("/", "/static", "/api"):
+    # Safety: restrict characters and never allow reserved public routes as admin path
+    if (
+        not raw
+        or ".." in raw
+        or "//" in raw
+        or raw in _RESERVED_ADMIN_PATHS
+        or not _SAFE_ADMIN_PATH_RE.match(raw)
+    ):
         return "/admin"
     return raw
+
 
 ADMIN_PATH = _normalize_admin_path()
 
@@ -87,7 +126,10 @@ OWNER_PASSWORD_ENV = os.environ.get("OWNER_PASSWORD", "").strip()
 OWNER_PASSWORD_HASH_ENV = os.environ.get("OWNER_PASSWORD_HASH", "").strip()
 OWNER_RECOVERY_CODE_ENV = os.environ.get("OWNER_RECOVERY_CODE", "").strip()
 
-COOKIE_SECURE = IS_VERCEL or os.environ.get("COOKIE_SECURE", "0") == "1"
+if "COOKIE_SECURE" in os.environ:
+    COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "1") == "1"
+else:
+    COOKIE_SECURE = IS_PRODUCTION
 SESSION_TTL_HOURS = 8
 SESSION_COOKIE_NAME = "aa_owner_session"
 CSRF_COOKIE_NAME = "aa_csrf"

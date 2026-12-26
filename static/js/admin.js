@@ -27,7 +27,7 @@
         if (k === "className") node.className = v;
         else if (k === "textContent") node.textContent = v;
         else if (k === "dataset") Object.entries(v).forEach(([dk, dv]) => { node.dataset[dk] = dv; });
-        else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k.startsWith("on")) { if (typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v); }
         else if (v === true) node.setAttribute(k, "");
         else node.setAttribute(k, String(v));
       });
@@ -859,8 +859,9 @@
           topActions.appendChild(el("a", { href: `https://wa.me/${norm}?text=${encodeURIComponent(dueMsg)}`, target: "_blank", rel: "noopener noreferrer", className: "btn btn-sm btn-danger", textContent: "Payment Due Reminder" }));
         }
       }
-      if (current.reference_photo_url) {
-        topActions.appendChild(el("a", { href: safeUrl(current.reference_photo_url), target: "_blank", rel: "noopener noreferrer", className: "btn btn-sm", textContent: "View Theme Photo" }));
+      const refPhotoSafe = safeUrl(current.reference_photo_url);
+      if (refPhotoSafe) {
+        topActions.appendChild(el("a", { href: refPhotoSafe, target: "_blank", rel: "noopener noreferrer", className: "btn btn-sm", textContent: "View Theme Photo" }));
       }
       wrap.appendChild(topActions);
 
@@ -1732,7 +1733,11 @@
         showToast("No report bookings to export.");
         return;
       }
-      const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const esc = (v) => {
+        let s = String(v ?? "");
+        if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+        return `"${s.replace(/"/g, '""')}"`;
+      };
       const header = ["Reference", "Client", "Mobile", "Email", "Event", "Date", "Venue", "Status", "Total Quote", "Received", "Balance"];
       const rows = lastReportData.bookings.map((b) =>
         [b.reference_code, b.client_name, b.client_phone, b.client_email, b.event_type, b.event_date, b.venue, b.status, b.total_amount, b.paid_amount, b.balance_due].map(esc).join(",")

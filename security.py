@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import ipaddress
 import json
 import re
 import secrets
@@ -22,6 +23,11 @@ VIMEO_ID_RE = re.compile(r"^[0-9]{6,12}$")
 INSTAGRAM_CODE_RE = re.compile(r"^[A-Za-z0-9_\-]{5,40}$")
 
 TEXT_CONTENT_MARKERS = (b"<svg", b"<script", b"<html", b"<!doctype", b"<?php", b"javascript:")
+
+
+def constant_time_eq(a: str, b: str) -> bool:
+    """UTF-8 safe constant-time string comparison (avoids TypeError on non-ASCII inputs)."""
+    return hmac.compare_digest((a or "").encode("utf-8"), (b or "").encode("utf-8"))
 
 
 def hash_token(token: str) -> str:
@@ -51,11 +57,34 @@ def validate_password_strength(password: str) -> Optional[str]:
     return None
 
 
+def _normalize_ip(raw: str) -> Optional[str]:
+    candidate = (raw or "").strip()
+    if not candidate:
+        return None
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return None
+
+
 def get_client_ip(req: Request) -> str:
-    forwarded = req.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-    if forwarded:
-        return forwarded[:64]
-    return (req.remote_addr or "unknown")[:64]
+    if config.TRUST_PROXY_HEADERS:
+        # On Vercel, edge headers carry the true client IP (avoid spoofing leftmost XFF).
+        for header_name in ("X-Vercel-Forwarded-For", "X-Real-IP"):
+            val = req.headers.get(header_name, "").split(",")[0].strip()
+            normalized = _normalize_ip(val)
+            if normalized:
+                return normalized[:64]
+        xff = req.headers.get("X-Forwarded-For", "").strip()
+        if xff:
+            parts = [p.strip() for p in xff.split(",") if p.strip()]
+            # Prefer the rightmost hop appended by the trusted reverse proxy.
+            for part in reversed(parts):
+                normalized = _normalize_ip(part)
+                if normalized:
+                    return normalized[:64]
+    remote = _normalize_ip(req.remote_addr or "")
+    return (remote or (req.remote_addr or "unknown"))[:64]
 
 
 def _parse_iso(ts: str) -> datetime:
@@ -164,7 +193,21 @@ def log_audit(db: DBConn, actor: str, action: str, detail: str = "", ip_address:
 # Session & CSRF Management (Opaque DB-backed tokens)
 # ---------------------------------------------------------------------------
 
+def prune_expired_auth_records(db: DBConn) -> None:
+    """Opportunistic cleanup so auth/rate-limit tables do not grow unbounded."""
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    db.execute("DELETE FROM admin_sessions WHERE expires_at <= ?", (now_iso,))
+    db.execute("DELETE FROM password_reset_tokens WHERE expires_at <= ? OR used_at IS NOT NULL", (now_iso,))
+    stale_cutoff = (now - timedelta(hours=24)).isoformat()
+    db.execute(
+        "DELETE FROM rate_limits WHERE window_start <= ? AND (locked_until IS NULL OR locked_until <= ?)",
+        (stale_cutoff, now_iso),
+    )
+
+
 def create_admin_session(db: DBConn, owner_id: str, ip_address: str, user_agent: str) -> Tuple[str, str]:
+    prune_expired_auth_records(db)
     raw_token = secrets.token_urlsafe(32)
     csrf_token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
@@ -208,19 +251,66 @@ def verify_csrf(session_row: dict, header_token: str) -> bool:
     expected = session_row.get("csrf_token", "")
     if not expected or not header_token:
         return False
-    return hmac.compare_digest(expected, header_token)
+    return constant_time_eq(expected, header_token)
+
+
+def _trusted_request_host(req: Request) -> str:
+    if config.TRUST_PROXY_HEADERS:
+        fwd_host = req.headers.get("X-Forwarded-Host", "").split(",")[0].strip()
+        if fwd_host:
+            return fwd_host.lower()
+    return (req.host or "").strip().lower()
 
 
 def is_same_origin(req: Request) -> bool:
-    """Defense-in-depth Origin/Referer check for state-changing requests."""
-    origin = req.headers.get("Origin", "").strip()
-    if not origin:
-        return True
-    parsed_origin = urlparse(origin)
-    host = req.headers.get("X-Forwarded-Host") or req.host
-    if not host:
+    """Defense-in-depth Sec-Fetch-Site / Origin / Referer check for state-changing requests."""
+    sec_fetch_site = req.headers.get("Sec-Fetch-Site", "").strip().lower()
+    if sec_fetch_site == "cross-site":
         return False
-    return parsed_origin.netloc.lower() == host.split(",")[0].strip().lower()
+
+    expected_host = _trusted_request_host(req)
+    origin = req.headers.get("Origin", "").strip()
+    if origin:
+        if not expected_host:
+            return False
+        parsed_origin = urlparse(origin)
+        if parsed_origin.scheme not in ("http", "https"):
+            return False
+        if config.COOKIE_SECURE and parsed_origin.scheme != "https":
+            return False
+        return parsed_origin.netloc.lower() == expected_host
+
+    referer = req.headers.get("Referer", "").strip()
+    if referer:
+        if not expected_host:
+            return False
+        parsed_ref = urlparse(referer)
+        if parsed_ref.scheme not in ("http", "https"):
+            return False
+        return parsed_ref.netloc.lower() == expected_host
+
+    return True
+
+
+def resolve_safe_base_url(req: Request) -> Optional[str]:
+    """Returns a safe base URL for password reset links without trusting arbitrary Host headers."""
+    if config.PUBLIC_SITE_URL:
+        parsed = urlparse(config.PUBLIC_SITE_URL)
+        if parsed.scheme in ("http", "https") and parsed.netloc:
+            return config.PUBLIC_SITE_URL.rstrip("/")
+    host = _trusted_request_host(req)
+    if not host:
+        return None
+    if config.ALLOWED_HOSTS:
+        hostname_only = host.split(":", 1)[0]
+        if host not in config.ALLOWED_HOSTS and hostname_only not in config.ALLOWED_HOSTS:
+            return None
+        scheme = "https" if config.COOKIE_SECURE else "http"
+        return f"{scheme}://{host}"
+    if not config.IS_PRODUCTION:
+        return req.host_url.rstrip("/")
+    # In production without PUBLIC_SITE_URL or ALLOWED_HOSTS, refuse to build links from untrusted Host.
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -228,14 +318,13 @@ def is_same_origin(req: Request) -> bool:
 # ---------------------------------------------------------------------------
 
 def generate_recovery_codes(count: int = 6) -> Tuple[list[str], list[dict]]:
-    """Returns (plaintext_codes_shown_once, hashed_entries_for_db)."""
+    """Returns (plaintext_codes_shown_once, hashed_entries_for_db) with 64-bit entropy each."""
     plain_codes = []
     hashed_entries = []
     for _ in range(count):
-        part1 = secrets.token_hex(2).upper()
-        part2 = secrets.token_hex(2).upper()
-        code = f"{part1}-{part2}"
-        salt = secrets.token_hex(12)
+        parts = [secrets.token_hex(2).upper() for _ in range(4)]
+        code = "-".join(parts)
+        salt = secrets.token_hex(16)
         digest = hashlib.sha256(f"{salt}:{code}".encode("utf-8")).hexdigest()
         plain_codes.append(code)
         hashed_entries.append({"salt": salt, "hash": digest, "used": False})
@@ -249,7 +338,7 @@ def verify_and_consume_recovery_code(db: DBConn, owner_row: dict, candidate: str
 
     # Check optional environment-level recovery code first
     env_code = config.OWNER_RECOVERY_CODE_ENV
-    if env_code and len(env_code) >= 8 and hmac.compare_digest(normalized, env_code.strip().upper()):
+    if env_code and len(env_code) >= 8 and constant_time_eq(normalized, env_code.strip().upper()):
         return True
 
     try:
@@ -264,7 +353,7 @@ def verify_and_consume_recovery_code(db: DBConn, owner_row: dict, candidate: str
         salt = entry.get("salt", "")
         expected = entry.get("hash", "")
         digest = hashlib.sha256(f"{salt}:{normalized}".encode("utf-8")).hexdigest()
-        if expected and hmac.compare_digest(digest, expected):
+        if expected and constant_time_eq(digest, expected):
             matched_idx = idx
             break
 
@@ -281,6 +370,7 @@ def verify_and_consume_recovery_code(db: DBConn, owner_row: dict, candidate: str
 
 
 def create_password_reset_token(db: DBConn, owner_id: str) -> str:
+    prune_expired_auth_records(db)
     raw = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
     expires = now + timedelta(minutes=30)
@@ -295,6 +385,10 @@ def create_password_reset_token(db: DBConn, owner_id: str) -> str:
     return raw
 
 
+def _clean_header_line(value: str, max_len: int = 180) -> str:
+    return (value or "").replace("\r", " ").replace("\n", " ").replace("\x00", "").strip()[:max_len]
+
+
 def send_reset_email(to_email: str, reset_url: str, brand_name: str) -> bool:
     """Sends a password reset email through Resend REST API if configured."""
     if not config.RESEND_API_KEY or not config.RESET_EMAIL_FROM or not to_email:
@@ -302,7 +396,7 @@ def send_reset_email(to_email: str, reset_url: str, brand_name: str) -> bool:
     payload = {
         "from": config.RESET_EMAIL_FROM,
         "to": [to_email],
-        "subject": f"{brand_name} — Owner Password Reset",
+        "subject": _clean_header_line(f"{brand_name} — Owner Password Reset"),
         "text": (
             f"A password reset was requested for your {brand_name} owner dashboard.\n\n"
             f"Use this single-use link within 30 minutes:\n{reset_url}\n\n"
@@ -332,27 +426,37 @@ def clean_text(value: object, max_len: int = 500) -> str:
     return s[:max_len]
 
 
+def _has_control_chars(s: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in s)
+
+
 def is_safe_url(url: str, allow_relative: bool = True) -> bool:
     if not url:
         return True
     s = url.strip()
-    if any(ch in s for ch in ("\r", "\n", "\x00")):
+    if _has_control_chars(s) or "\\" in s:
         return False
     if allow_relative and (s.startswith("/static/") or s.startswith("/media/")):
-        return ".." not in s
+        lower = s.lower()
+        return not s.startswith("//") and ".." not in s and "%2e" not in lower and "%5c" not in lower
     parsed = urlparse(s)
-    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+    return parsed.scheme in ("http", "https") and bool(parsed.hostname) and "@" not in parsed.netloc
 
 
 def safe_embed_video_url(raw_url: str) -> Optional[str]:
     """
-    If URL is a YouTube or Vimeo link, returns a hardened embed URL.
-    Returns None if not an embeddable YouTube/Vimeo link.
+    If URL is a YouTube, Vimeo, or Instagram link, returns a hardened embed URL.
+    Returns None if not an embeddable link.
     """
     if not raw_url:
         return None
-    parsed = urlparse(raw_url.strip())
-    host = parsed.netloc.lower()
+    s = raw_url.strip()
+    if _has_control_chars(s) or "\\" in s:
+        return None
+    parsed = urlparse(s)
+    if parsed.scheme not in ("http", "https"):
+        return None
+    host = (parsed.hostname or "").lower()
     if host.startswith("www."):
         host = host[4:]
 
@@ -392,17 +496,20 @@ def normalize_https_url(raw_url: str) -> str:
     s = (raw_url or "").strip()
     if not s:
         return ""
-    if any(ch in s for ch in ("\r", "\n", "\x00")):
+    if _has_control_chars(s) or "\\" in s:
         raise ValueError("Invalid URL characters.")
     lower = s.lower()
-    if lower.startswith(("javascript:", "data:", "vbscript:", "file:")):
+    if lower.startswith(("javascript:", "data:", "vbscript:", "file:", "ftp:", "mailto:", "tel:")):
         raise ValueError("Unsafe URL scheme is not allowed.")
+    if "://" in s and not lower.startswith(("http://", "https://")):
+        raise ValueError("Only http:// and https:// URLs are allowed.")
     if lower.startswith("http://"):
         s = "https://" + s[7:]
     elif not lower.startswith("https://"):
         s = "https://" + s.lstrip("/")
     parsed = urlparse(s)
-    if parsed.scheme != "https" or not parsed.netloc or "." not in parsed.netloc:
+    host = parsed.hostname or ""
+    if parsed.scheme != "https" or not host or "." not in host or "@" in parsed.netloc:
         raise ValueError("Please enter a valid web address (e.g. https://facebook.com/yourpage).")
     return s
 
@@ -417,7 +524,7 @@ def send_email_otp(to_email: str, code: str, brand_name: str) -> tuple[bool, str
     payload = {
         "from": config.RESET_EMAIL_FROM,
         "to": [to_email],
-        "subject": f"{brand_name} - Your Verification Code",
+        "subject": _clean_header_line(f"{brand_name} - Your Verification Code"),
         "text": (
             f"Your {brand_name} booking verification OTP is: {code}\n\n"
             "This code is valid for 5 minutes. If you did not request this code, you can safely ignore this email."
@@ -460,7 +567,7 @@ def send_booking_alert_email(to_email: str, booking: dict, brand_name: str) -> b
     payload = {
         "from": config.RESET_EMAIL_FROM,
         "to": [to_email],
-        "subject": f"New Booking Order {booking.get('reference_code', '')} - {booking.get('event_type', '')}",
+        "subject": _clean_header_line(f"New Booking Order {booking.get('reference_code', '')} - {booking.get('event_type', '')}"),
         "text": body,
     }
     req = urllib.request.Request(
@@ -488,7 +595,7 @@ def send_whatsapp_alert_api(to_phone_digits: str, booking: dict, brand_name: str
 
     token = os.environ.get("WHATSAPP_ACCESS_TOKEN", "").strip()
     phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
-    if not token or not phone_id or not to_phone_digits:
+    if not token or not phone_id or not phone_id.isdigit() or not to_phone_digits:
         return False
     digits = "".join(ch for ch in to_phone_digits if ch.isdigit())
     if len(digits) == 10:
@@ -543,7 +650,7 @@ def send_booking_confirmed_email(to_email: str, booking: dict, brand_name: str, 
     payload = {
         "from": config.RESET_EMAIL_FROM,
         "to": [to_email],
-        "subject": f"Booking Confirmed: {booking.get('reference_code', '')} - {brand_name}",
+        "subject": _clean_header_line(f"Booking Confirmed: {booking.get('reference_code', '')} - {brand_name}"),
         "text": body,
     }
     req = urllib.request.Request(
@@ -568,7 +675,7 @@ def send_client_whatsapp_confirmed_api(to_phone_digits: str, booking: dict, bran
 
     token = os.environ.get("WHATSAPP_ACCESS_TOKEN", "").strip()
     phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
-    if not token or not phone_id or not to_phone_digits:
+    if not token or not phone_id or not phone_id.isdigit() or not to_phone_digits:
         return False
     digits = "".join(ch for ch in to_phone_digits if ch.isdigit())
     if len(digits) == 10:
@@ -684,7 +791,7 @@ def detect_and_validate_media(
     kind: 'logo' | 'image' | 'video' | 'any'
     Returns (normalized_ext, safe_content_type). Raises ValueError on invalid files.
     """
-    if not filename or "." not in filename:
+    if not filename or "." not in filename or _has_control_chars(filename):
         raise ValueError("File must have a valid extension.")
 
     ext = "." + filename.rsplit(".", 1)[1].lower().strip()

@@ -1,14 +1,17 @@
 import json
+import os
 import re
 import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
 from typing import Tuple
+from urllib.parse import urlparse
 
 import config
 
 SAFE_FILENAME_RE = re.compile(r"^[a-f0-9]{32}\.(jpg|jpeg|png|webp|gif|mp4|webm|mov)$")
+_ALLOWED_BLOB_SUFFIXES = (".blob.vercel-storage.com",)
 
 
 def save_uploaded_media(data: bytes, ext: str, content_type: str, folder: str = "gallery") -> Tuple[str, str]:
@@ -43,9 +46,11 @@ def save_uploaded_media(data: bytes, ext: str, content_type: str, folder: str = 
             with urllib.request.urlopen(req, timeout=25) as resp:
                 body = resp.read().decode("utf-8", errors="replace")
                 parsed = json.loads(body) if body else {}
-                blob_url = parsed.get("url", "")
-                if not blob_url.startswith("https://"):
-                    raise RuntimeError("Blob upload did not return a valid HTTPS URL.")
+                blob_url = str(parsed.get("url", "")).strip()
+                parsed_blob = urlparse(blob_url)
+                host = (parsed_blob.hostname or "").lower()
+                if parsed_blob.scheme != "https" or not host.endswith(_ALLOWED_BLOB_SUFFIXES):
+                    raise RuntimeError("Blob upload did not return a valid Vercel Blob HTTPS URL.")
                 return blob_url, "vercel-blob"
         except urllib.error.HTTPError as exc:
             raise RuntimeError(f"Cloud media upload failed (HTTP {exc.code}).") from exc
@@ -57,6 +62,10 @@ def save_uploaded_media(data: bytes, ext: str, content_type: str, folder: str = 
     if target.parent != config.UPLOAD_DIR.resolve():
         raise ValueError("Invalid target path.")
     target.write_bytes(data)
+    try:
+        os.chmod(target, 0o644)
+    except OSError:
+        pass
     return f"/media/{unique_name}", "local"
 
 
