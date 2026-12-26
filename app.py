@@ -509,6 +509,11 @@ def robots_txt():
     return Response(body, mimetype="text/plain")
 
 
+@app.route("/favicon.ico")
+def favicon():
+    return Response(status=204)
+
+
 @app.route("/")
 def client_home():
     ensure_initialized()

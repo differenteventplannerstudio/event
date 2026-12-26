@@ -113,7 +113,7 @@
       const match = activeEventFilter === "all" || card.dataset.category === activeEventFilter;
       if (!match) { card.hidden = true; return; }
       count += 1;
-      const collapsed = activeEventFilter === "all" && !expandedEvents && count > 5 && Boolean(toggleBtn);
+      const collapsed = activeEventFilter === "all" && !expandedEvents && count > 6 && Boolean(toggleBtn);
       card.hidden = collapsed;
       card.classList.toggle("is-collapsed-extra", collapsed);
       if (!collapsed) card.classList.add("is-visible");
