@@ -1345,16 +1345,37 @@ main, .site-footer {
 }
 
 /* ==========================================================================
-   Desktop-only Layout (min-width: 1025px) — Mobile & Tablet remain unchanged
-   1. Reviews: centered heading/CTA -> centered submit box -> slide-by-slide cards
-   2. Booking: centered heading/CTA -> centered fill-up form below
+   Desktop-only Layout (min-width: 1024px) — Mobile & Tablet remain unchanged
+   1. Overall layout: centered container with zero fixed left/right rail shift
+   2. Reviews: centered heading/CTA -> centered submit box -> slide-by-slide cards
+   3. Booking: centered heading/CTA -> centered fill-up form below
    ========================================================================== */
 @keyframes reviewSlideIn {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-@media (min-width: 1025px) {
+@media (min-width: 1024px) {
+  /* Overall Layout Centering (independent of nav hide/unhide state) */
+  main,
+  .site-footer,
+  .section-pad {
+    padding-left: 0;
+    padding-right: 0;
+    margin-left: 0;
+    margin-right: 0;
+  }
+  .hero-cinema {
+    margin-left: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .container {
+    width: min(1160px, calc(100% - 2.5rem));
+    max-width: 1160px;
+    margin: 0 auto;
+  }
+
   /* Reviews Section */
   .reviews-layout {
     grid-template-columns: 1fr;

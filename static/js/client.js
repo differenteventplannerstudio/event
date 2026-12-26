@@ -680,7 +680,7 @@
   if (reviewsStack) {
     const slides = Array.from(reviewsStack.querySelectorAll(":scope > article"));
     if (slides.length > 0) {
-      const desktopMq = window.matchMedia("(min-width: 1025px)");
+      const desktopMq = window.matchMedia("(min-width: 1024px)");
       const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       let slideIdx = 0;
       let reviewTimer = null;
