@@ -54,9 +54,9 @@ class DBConn:
         q = _convert_placeholders(sql)
         cur = self.raw.cursor(cursor_factory=self._pg_extras.RealDictCursor) if self.is_pg else self.raw.cursor()
         if params:
-            cur.execute(q, params)
+           cur.execute(q, params)
         else:
-            cur.execute(q)
+           cur.execute(q)
         return cur
 
     def fetchone(self, sql: str, params: tuple = ()) -> Optional[dict]:
