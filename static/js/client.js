@@ -670,4 +670,127 @@
     }
     startHeroCycle();
   }
+
+  // 15. Desktop-only slide-by-slide Reviews Carousel (mobile & tablet remain stacked)
+  const reviewsStack = document.getElementById("reviewsStack");
+  const reviewsPrev = document.getElementById("reviewsPrevBtn");
+  const reviewsNext = document.getElementById("reviewsNextBtn");
+  const reviewsDots = document.getElementById("reviewsSliderDots");
+  const reviewsCount = document.getElementById("reviewsSlideCount");
+  if (reviewsStack) {
+    const slides = Array.from(reviewsStack.querySelectorAll(":scope > article"));
+    if (slides.length > 0) {
+      const desktopMq = window.matchMedia("(min-width: 1025px)");
+      const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let slideIdx = 0;
+      let reviewTimer = null;
+
+      const dotButtons = [];
+      if (reviewsDots && slides.length > 1) {
+        slides.forEach((_, i) => {
+          const dot = el("button", {
+            type: "button",
+            className: "reviews-dot",
+            "aria-label": `Show review ${i + 1} of ${slides.length}`,
+            "aria-selected": String(i === 0),
+          });
+          dot.addEventListener("click", () => {
+            showSlide(i);
+            restartCycle();
+          });
+          reviewsDots.appendChild(dot);
+          dotButtons.push(dot);
+        });
+      }
+
+      const showSlide = (nextIdx) => {
+        slideIdx = (nextIdx + slides.length) % slides.length;
+        const isDesktop = desktopMq.matches;
+        slides.forEach((slide, i) => {
+          const active = i === slideIdx;
+          slide.classList.toggle("is-slide-active", isDesktop && active);
+          if (isDesktop) {
+            slide.setAttribute("aria-hidden", String(!active));
+          } else {
+            slide.removeAttribute("aria-hidden");
+          }
+        });
+        dotButtons.forEach((dot, i) => {
+          const active = i === slideIdx;
+          dot.classList.toggle("is-active", active);
+          dot.setAttribute("aria-selected", String(active));
+        });
+        if (reviewsCount) {
+          reviewsCount.textContent = `${slideIdx + 1} / ${slides.length}`;
+        }
+      };
+
+      const stopCycle = () => {
+        if (reviewTimer) {
+          clearInterval(reviewTimer);
+          reviewTimer = null;
+        }
+      };
+
+      const restartCycle = () => {
+        stopCycle();
+        if (!desktopMq.matches || reducedMotion || slides.length <= 1) return;
+        reviewTimer = setInterval(() => {
+          if (document.hidden) return;
+          showSlide(slideIdx + 1);
+        }, 6500);
+      };
+
+      const syncMode = () => {
+        const isDesktop = desktopMq.matches;
+        reviewsStack.classList.toggle("is-slider-active", isDesktop);
+        const controls = document.getElementById("reviewsSliderControls");
+        if (controls) {
+          controls.classList.toggle("is-single", slides.length <= 1);
+        }
+        showSlide(slideIdx);
+        restartCycle();
+      };
+
+      if (reviewsPrev) {
+        reviewsPrev.addEventListener("click", () => {
+          showSlide(slideIdx - 1);
+          restartCycle();
+        });
+      }
+      if (reviewsNext) {
+        reviewsNext.addEventListener("click", () => {
+          showSlide(slideIdx + 1);
+          restartCycle();
+        });
+      }
+
+      const sliderWrap = reviewsStack.closest(".reviews-slider-wrap");
+      if (sliderWrap) {
+        sliderWrap.addEventListener("mouseenter", stopCycle);
+        sliderWrap.addEventListener("mouseleave", restartCycle);
+        sliderWrap.addEventListener("focusin", stopCycle);
+        sliderWrap.addEventListener("focusout", restartCycle);
+        sliderWrap.addEventListener("keydown", (e) => {
+          if (!desktopMq.matches || slides.length <= 1) return;
+          if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            showSlide(slideIdx - 1);
+            restartCycle();
+          } else if (e.key === "ArrowRight") {
+            e.preventDefault();
+            showSlide(slideIdx + 1);
+            restartCycle();
+          }
+        });
+      }
+
+      if (desktopMq.addEventListener) {
+        desktopMq.addEventListener("change", syncMode);
+      } else if (desktopMq.addListener) {
+        desktopMq.addListener(syncMode);
+      }
+      syncMode();
+    }
+  }
 })();

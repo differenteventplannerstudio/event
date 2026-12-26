@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/client.css?v=u16">
+  <link rel="stylesheet" href="/static/css/client.css?v=u17">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -298,12 +298,12 @@
     <section id="reviews" class="reviews-section section-pad">
       <div class="container">
         <div class="reviews-layout">
-          <div class="reveal">
+          <div class="reveal reviews-intro">
             <h2 class="section-heading">{{ settings.google_reviews_heading or 'Client Reviews' }}</h2>
             <p class="section-lead">{{ settings.google_reviews_note }}</p>
 
             <!-- Google Review Button (kept here in Reviews, removed from bottom footer) -->
-            <div style="margin-top: 1.5rem;">
+            <div class="reviews-google-cta" style="margin-top: 1.5rem;">
               <a href="{{ settings.google_review_url }}" target="_blank" rel="noopener noreferrer" class="btn-island btn-island-light" id="googleReviewBtn">
                 <span>Review Us on Google</span>
                 <span class="btn-icon-wrap" aria-hidden="true">
@@ -313,7 +313,7 @@
             </div>
 
             <!-- Submit a Review (goes to Admin Panel for approval first) -->
-            <div class="bezel-dark" style="margin-top: 2rem;">
+            <div class="bezel-dark reviews-submit-box" style="margin-top: 2rem;">
               <div class="bezel-dark-inner" style="padding: 1.6rem;">
                 <h3 class="font-display" style="margin: 0 0 0.4rem; font-size: 1.55rem; color: #f8f5ef;">Share Your Experience</h3>
                 <p style="margin: 0 0 1.1rem; font-size: 0.85rem; color: rgba(248,245,239,0.72);">Submitted reviews appear on our site after studio approval.</p>
@@ -346,26 +346,38 @@
             </div>
           </div>
 
-          <div class="reviews-cards-stack" id="reviewsStack">
-            {% for rev in reviews %}
-            <article class="bezel-dark reveal">
-              <div class="bezel-dark-inner review-card-inner">
-                <div class="google-stars" aria-label="{{ rev.rating }} out of 5 stars">
-                  {% for _ in range(rev.rating) %}
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.77 5.82 21 7 14.14l-5-4.87 6.91-1.01L12 2z"/></svg>
-                  {% endfor %}
-                </div>
-                <blockquote class="review-quote">&ldquo;{{ rev.quote }}&rdquo;</blockquote>
-                <div class="review-author-row">
-                  <div>
-                    <div class="review-author">{{ rev.author_name }}</div>
-                    <div class="review-meta">{{ rev.event_type }}{% if rev.event_location %} · {{ rev.event_location }}{% endif %}</div>
+          <div class="reviews-slider-wrap">
+            <div class="reviews-cards-stack" id="reviewsStack" aria-live="polite">
+              {% for rev in reviews %}
+              <article class="bezel-dark reveal">
+                <div class="bezel-dark-inner review-card-inner">
+                  <div class="google-stars" aria-label="{{ rev.rating }} out of 5 stars">
+                    {% for _ in range(rev.rating) %}
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.77 5.82 21 7 14.14l-5-4.87 6.91-1.01L12 2z"/></svg>
+                    {% endfor %}
                   </div>
-                  <span class="review-source-pill">{{ rev.source }}</span>
+                  <blockquote class="review-quote">&ldquo;{{ rev.quote }}&rdquo;</blockquote>
+                  <div class="review-author-row">
+                    <div>
+                      <div class="review-author">{{ rev.author_name }}</div>
+                      <div class="review-meta">{{ rev.event_type }}{% if rev.event_location %} · {{ rev.event_location }}{% endif %}</div>
+                    </div>
+                    <span class="review-source-pill">{{ rev.source }}</span>
+                  </div>
                 </div>
-              </div>
-            </article>
-            {% endfor %}
+              </article>
+              {% endfor %}
+            </div>
+            <div class="reviews-slider-controls" id="reviewsSliderControls" aria-label="Review slides navigation">
+              <button type="button" class="reviews-nav-btn" id="reviewsPrevBtn" aria-label="Previous review">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+              <div class="reviews-slider-dots" id="reviewsSliderDots" role="tablist" aria-label="Select review"></div>
+              <span class="reviews-slide-count" id="reviewsSlideCount" aria-hidden="true"></span>
+              <button type="button" class="reviews-nav-btn" id="reviewsNextBtn" aria-label="Next review">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -374,11 +386,11 @@
     <!-- 5. BOOKING -->
     <section id="booking" class="booking-section section-pad">
       <div class="container booking-grid">
-        <div class="reveal">
+        <div class="reveal booking-intro">
           <h2 class="section-heading">Book Your Event</h2>
           <p class="section-lead">Share your mobile number, event type, date, and venue. Our studio will reach out shortly to confirm availability.</p>
 
-          <div style="margin-top: 1.75rem; display: flex; flex-wrap: wrap; gap: 0.75rem;">
+          <div class="booking-wa-wrap" style="margin-top: 1.75rem; display: flex; flex-wrap: wrap; gap: 0.75rem;">
             <a href="{{ settings.contact_whatsapp or 'https://wa.me/919157193357' }}" target="_blank" rel="noopener noreferrer" class="btn-island">
               <span>Chat on WhatsApp</span>
               <span class="btn-icon-wrap" aria-hidden="true">
@@ -388,7 +400,7 @@
           </div>
         </div>
 
-        <div class="bezel reveal">
+        <div class="bezel reveal booking-form-card">
           <div class="bezel-inner booking-form-inner" id="inlineBookingContainer">
             <form class="js-booking-form" id="bookingForm" novalidate enctype="multipart/form-data">
               <div class="honeypot-wrap" aria-hidden="true">
@@ -690,6 +702,6 @@
   <script type="application/json" id="galleryData">{{ gallery | tojson }}</script>
   <script type="application/json" id="eventsData">{{ events | tojson }}</script>
   <script type="application/json" id="siteMeta">{{ {"brand_name": settings.brand_name, "currency_symbol": settings.currency_symbol, "whatsapp_url": settings.contact_whatsapp, "instagram_url": settings.contact_instagram} | tojson }}</script>
-  <script src="/static/js/client.js?v=u8" defer></script>
+  <script src="/static/js/client.js?v=u9" defer></script>
 </body>
 </html>

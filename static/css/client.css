@@ -912,6 +912,7 @@ main, .site-footer {
   align-items: start;
 }
 .reviews-cards-stack { display: grid; gap: 1.15rem; }
+.reviews-slider-controls { display: none; }
 .review-card-inner { padding: 1.5rem 1.65rem; }
 .google-stars { display: inline-flex; gap: 0.2rem; color: #e2b45d; }
 .review-quote { font-family: var(--font-display); font-style: italic; font-size: 1.28rem; line-height: 1.48; margin: 0.7rem 0 1rem; color: #f6f1ea; }
@@ -1342,3 +1343,163 @@ main, .site-footer {
   .rail-btn { width: 34px; height: 34px; }
   .chatbot-panel { max-height: calc(100dvh - 3rem); }
 }
+
+/* ==========================================================================
+   Desktop-only Layout (min-width: 1025px) — Mobile & Tablet remain unchanged
+   1. Reviews: centered heading/CTA -> centered submit box -> slide-by-slide cards
+   2. Booking: centered heading/CTA -> centered fill-up form below
+   ========================================================================== */
+@keyframes reviewSlideIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (min-width: 1025px) {
+  /* Reviews Section */
+  .reviews-layout {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    gap: 2.75rem;
+  }
+  .reviews-intro {
+    width: 100%;
+    max-width: 720px;
+    text-align: center;
+  }
+  .reviews-intro .section-lead {
+    margin-inline: auto;
+  }
+  .reviews-google-cta {
+    display: flex;
+    justify-content: center;
+  }
+  .reviews-submit-box {
+    width: min(640px, 100%);
+    margin-inline: auto;
+    text-align: left;
+  }
+  .reviews-submit-box h3,
+  .reviews-submit-box > .bezel-dark-inner > p {
+    text-align: center;
+  }
+  .review-submit-form .btn-island {
+    justify-self: center;
+  }
+
+  /* Reviews Slide-by-Slide Carousel */
+  .reviews-slider-wrap {
+    width: min(760px, 100%);
+    margin-inline: auto;
+  }
+  .reviews-cards-stack.is-slider-active {
+    display: block;
+    position: relative;
+  }
+  .reviews-cards-stack.is-slider-active > article {
+    display: none;
+  }
+  .reviews-cards-stack.is-slider-active > article.is-slide-active {
+    display: block;
+    opacity: 1;
+    transform: none;
+    animation: reviewSlideIn 0.35s ease;
+  }
+  .reviews-slider-wrap .review-card-inner {
+    padding: 2rem 2.25rem;
+    text-align: center;
+  }
+  .reviews-slider-wrap .google-stars {
+    justify-content: center;
+  }
+  .reviews-slider-wrap .review-quote {
+    font-size: 1.4rem;
+    max-width: 58ch;
+    margin-inline: auto;
+  }
+  .reviews-slider-wrap .review-author-row {
+    justify-content: center;
+    gap: 1rem;
+  }
+  .reviews-slider-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.9rem;
+    margin-top: 1.35rem;
+  }
+  .reviews-slider-controls.is-single {
+    display: none;
+  }
+  .reviews-nav-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.06);
+    color: #f6f1ea;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  }
+  .reviews-nav-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.45);
+    transform: translateY(-1px);
+  }
+  .reviews-nav-btn:focus-visible,
+  .reviews-dot:focus-visible {
+    outline: 2px solid var(--accent-soft);
+    outline-offset: 2px;
+  }
+  .reviews-slider-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .reviews-dot {
+    width: 9px;
+    height: 9px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(246, 241, 234, 0.28);
+    cursor: pointer;
+    transition: width 0.25s ease, background 0.2s ease;
+  }
+  .reviews-dot.is-active {
+    width: 26px;
+    background: var(--accent-soft);
+  }
+  .reviews-slide-count {
+    font-size: 0.78rem;
+    letter-spacing: 0.06em;
+    color: rgba(246, 241, 234, 0.65);
+    min-width: 2.5rem;
+    text-align: center;
+  }
+
+  /* Booking Section */
+  .booking-grid {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    gap: 2.5rem;
+  }
+  .booking-intro {
+    width: 100%;
+    max-width: 680px;
+    text-align: center;
+  }
+  .booking-intro .section-lead {
+    margin-inline: auto;
+  }
+  .booking-wa-wrap {
+    justify-content: center;
+  }
+  .booking-form-card {
+    width: min(800px, 100%);
+    margin-inline: auto;
+  }
+}
+
