@@ -45,7 +45,7 @@ class DBConn:
             import psycopg2.extras
 
             self._pg_extras = psycopg2.extras
-            self.raw = psycopg2.connect(_normalize_pg_url(config.DATABASE_URL))
+            self.raw = psycopg2.connect(_normalize_pg_url(config.DATABASE_URL), connect_timeout=10)
             self.raw.autocommit = False
         else:
             config.DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -828,11 +828,13 @@ def _safe_add_columns(db: DBConn) -> None:
         try:
             if db.is_pg:
                 exists = db.fetchone(
-                    "SELECT 1 FROM information_schema.columns WHERE table_name = ? AND column_name = ?",
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?",
                     (table, col),
                 )
                 if not exists:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {definition}")
+                    db.commit()
             else:
                 cols = [r["name"] for r in db.fetchall(f"PRAGMA table_info({table})")]
                 if col not in cols:
@@ -849,18 +851,27 @@ def ensure_initialized() -> None:
     with _init_lock:
         if _initialized:
             return
-        db = DBConn()
+        db = None
         try:
+            db = DBConn()
             for stmt in _schema_statements(db.is_pg):
                 db.execute(stmt)
+            # Commit CREATE TABLE statements before ALTER migrations so a migration
+            # rollback on Postgres cannot undo newly created tables.
+            db.commit()
             _safe_add_columns(db)
             now = utc_now_iso()
 
             for key, value in DEFAULT_SETTINGS.items():
-                row = db.fetchone("SELECT key FROM site_settings WHERE key = ?", (key,))
-                if not row:
+                if db.is_pg:
                     db.execute(
-                        "INSERT INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)",
+                        "INSERT INTO site_settings (key, value, updated_at) VALUES (?, ?, ?) "
+                        "ON CONFLICT (key) DO NOTHING",
+                        (key, value, now),
+                    )
+                else:
+                    db.execute(
+                        "INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)",
                         (key, value, now),
                     )
 
@@ -938,11 +949,17 @@ def ensure_initialized() -> None:
             _bootstrap_owner_from_env(db)
             db.commit()
             _initialized = True
-        except Exception:
-            db.rollback()
+        except Exception as exc:
+            print(f"[DB INIT ERROR] {type(exc).__name__}: {exc}", flush=True)
+            if db is not None:
+                try:
+                    db.rollback()
+                except Exception:
+                    pass
             raise
         finally:
-            db.close()
+            if db is not None:
+                db.close()
 
 
 def slugify(text: str) -> str:

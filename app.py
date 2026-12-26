@@ -2294,7 +2294,8 @@ def api_admin_regenerate_codes(session_row):
     return jsonify({"ok": True, "recovery_codes": plain_codes})
 
 
-ensure_initialized()
+# Database initialization runs lazily via get_db() / page handlers so a transient
+# DB error never crashes module import (FUNCTION_INVOCATION_FAILED) for static routes.
 
 
 if __name__ == "__main__":
