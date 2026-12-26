@@ -549,25 +549,49 @@
     });
   }
 
-  // 13. Auto-hide Navigation Rail on scroll (up or down), unhide on cursor move to nav
+  // 13. Auto-hide Navigation Rail on scroll (up or down)
+  // Desktop: unhide when cursor moves near the navigation area.
+  // Mobile & Tablet (touch): hide while scrolling, auto-unhide when scrolling stops or at top.
   const navRail = document.querySelector(".right-rail-nav");
   const navHoverZone = document.querySelector(".nav-hover-zone");
   if (navRail) {
     let lastScrollY = window.scrollY || window.pageYOffset || 0;
-    const hideNav = () => navRail.classList.add("is-nav-hidden");
-    const showNav = () => navRail.classList.remove("is-nav-hidden");
+    let scrollIdleTimer = null;
+    const isTouchDevice = () =>
+      window.matchMedia("(hover: none), (pointer: coarse)").matches ||
+      navigator.maxTouchPoints > 0 ||
+      window.innerWidth <= 1024;
+
+    const hideNav = () => {
+      navRail.classList.add("is-nav-hidden");
+      document.body.classList.add("nav-is-hidden");
+    };
+    const showNav = () => {
+      navRail.classList.remove("is-nav-hidden");
+      document.body.classList.remove("nav-is-hidden");
+    };
 
     window.addEventListener("scroll", () => {
-      const currentY = window.scrollY || window.pageYOffset || 0;
-      if (Math.abs(currentY - lastScrollY) > 2) {
-        if (!navRail.matches(":hover")) {
+      const currentY = Math.max(0, window.scrollY || window.pageYOffset || 0);
+      const delta = Math.abs(currentY - lastScrollY);
+      if (delta > 3) {
+        if (currentY <= 40) {
+          showNav();
+        } else if (!navRail.matches(":hover")) {
           hideNav();
         }
         lastScrollY = currentY;
       }
+
+      if (isTouchDevice()) {
+        clearTimeout(scrollIdleTimer);
+        scrollIdleTimer = setTimeout(() => {
+          showNav();
+        }, 650);
+      }
     }, { passive: true });
 
-    // Moving cursor toward the navigation area unhides it smoothly
+    // Desktop cursor reveal: moving cursor toward the navigation area unhides it smoothly
     document.addEventListener("mousemove", (e) => {
       if (window.innerWidth <= 768) {
         if (e.clientY >= window.innerHeight - 64) showNav();
@@ -576,11 +600,16 @@
       }
     }, { passive: true });
 
+    // Mobile/tablet edge touch reveal
     if (navHoverZone) {
       navHoverZone.addEventListener("mouseenter", showNav);
       navHoverZone.addEventListener("touchstart", showNav, { passive: true });
+      navHoverZone.addEventListener("click", showNav);
     }
     navRail.addEventListener("mouseenter", showNav);
     navRail.addEventListener("focusin", showNav);
+    window.addEventListener("resize", () => {
+      if (isTouchDevice() && (window.scrollY || 0) <= 40) showNav();
+    }, { passive: true });
   }
 })();
