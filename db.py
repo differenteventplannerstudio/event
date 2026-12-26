@@ -861,7 +861,7 @@ def ensure_initialized() -> None:
                     )
 
             # Migrate any legacy 'Signature' category out cleanly
-            db.execute("UPDATE events SET category = 'Wedding' WHERE category = 'Signature' AND slug LIKE '%%wedding%%'")
+            db.execute("UPDATE events SET category = 'Wedding' WHERE category = 'Signature' AND slug LIKE ?", ("%%wedding%%")),
             db.execute("UPDATE events SET category = 'Wedding' WHERE category = 'Signature' AND slug IN ('reception-stage-decor','bridal-dolly','varmala-setup','sangeet-entry','bridal-entry','couple-entry')")
             db.execute("UPDATE events SET category = 'Corporate' WHERE category = 'Signature' AND slug = 'opening-ceremony'")
             db.execute("UPDATE events SET category = 'Private' WHERE category = 'Signature' AND slug = 'surprise-room-decor'")
