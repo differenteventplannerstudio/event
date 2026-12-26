@@ -15,7 +15,7 @@
 
   let eventsList = parseJson("eventsData", []);
   let galleryItems = parseJson("galleryData", []);
-  const siteMeta = parseJson("siteMeta", { brand_name: "Different Event Planner", currency_symbol: "₹", whatsapp_url: "https://wa.me/919157193357", google_meet_url: "https://calendar.google.com/" });
+  const siteMeta = parseJson("siteMeta", { brand_name: "Different Event Planner", currency_symbol: "₹", whatsapp_url: "https://wa.me/919157193357", instagram_url: "https://instagram.com/different__event" });
   let expandedEvents = false;
   let activeEventFilter = "all";
 
@@ -228,7 +228,6 @@
   };
   document.querySelectorAll(".js-open-booking-popup").forEach((btn) => btn.addEventListener("click", () => openBookingPopup("")));
   document.querySelectorAll(".js-inquire-event").forEach((btn) => btn.addEventListener("click", () => openBookingPopup(btn.dataset.eventTitle || "")));
-  document.querySelectorAll(".js-open-meet-popup").forEach((btn) => btn.addEventListener("click", () => openModal("meetModal")));
 
   // Pre-select event from ?book=... URL param (coming from /events page)
   const urlBook = new URLSearchParams(window.location.search).get("book");
@@ -425,7 +424,51 @@
   if (document.getElementById("lightboxClose")) document.getElementById("lightboxClose").onclick = closeLb;
   if (lb) lb.addEventListener("click", (e) => { if (e.target === lb) closeLb(); });
 
-  // 11. Left-Side Navigation Chatbot
+  // 11. Unified Floating Quick-Connect Launcher (1 button -> opens 3 popups: WhatsApp, Instagram, Guide)
+  const fabDock = document.getElementById("fabDock");
+  const fabLauncher = document.getElementById("fabLauncherBtn");
+  const fabMenu = document.getElementById("fabMenu");
+  const fabItems = fabMenu ? Array.from(fabMenu.querySelectorAll(".fab-item")) : [];
+
+  const setFabOpen = (open) => {
+    if (!fabDock || !fabLauncher || !fabMenu) return;
+    fabDock.classList.toggle("is-open", open);
+    fabLauncher.setAttribute("aria-expanded", String(open));
+    fabMenu.setAttribute("aria-hidden", String(!open));
+    fabItems.forEach((item) => { item.setAttribute("tabindex", open ? "0" : "-1"); });
+  };
+
+  if (fabLauncher && fabDock) {
+    fabLauncher.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = !fabDock.classList.contains("is-open");
+      if (!willOpen && chatPanel && !chatPanel.hidden) {
+        chatPanel.hidden = true;
+        if (chatToggle) chatToggle.setAttribute("aria-expanded", "false");
+      }
+      setFabOpen(willOpen);
+    });
+    document.addEventListener("click", (e) => {
+      if (!fabDock.contains(e.target)) {
+        setFabOpen(false);
+        if (chatPanel && !chatPanel.hidden) {
+          chatPanel.hidden = true;
+          if (chatToggle) chatToggle.setAttribute("aria-expanded", "false");
+        }
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        setFabOpen(false);
+        if (chatPanel && !chatPanel.hidden) {
+          chatPanel.hidden = true;
+          if (chatToggle) chatToggle.setAttribute("aria-expanded", "false");
+        }
+      }
+    });
+  }
+
+  // 12. Assistant Guide Chatbot (inside unified launcher)
   const chatToggle = document.getElementById("chatbotToggleBtn");
   const chatPanel = document.getElementById("chatbotPanel");
   const chatClose = document.getElementById("chatbotCloseBtn");
@@ -454,28 +497,44 @@
       pushChat("See client reviews or share yours for studio approval.", false, el("a", { href: "#reviews", className: "btn-text-link", textContent: "Go to Reviews" }));
     } else if (q.includes("about")) {
       pushChat("Learn more about Different Event Planner.", false, el("a", { href: "/about", className: "btn-text-link", textContent: "Open About Us" }));
-    } else if (q.includes("meet") || q.includes("call")) {
-      pushChat("Opening Google Meet scheduler.", false);
-      openModal("meetModal");
-    } else if (q.includes("book") || q.includes("inquiry")) {
+    } else if (q.includes("book") || q.includes("inquiry") || q.includes("call")) {
       pushChat("Opening the booking form popup for you.", false);
       openBookingPopup("");
+    } else if (q.includes("insta")) {
+      const igSafe = safeUrl(siteMeta.instagram_url);
+      if (igSafe) {
+        pushChat("Follow our latest decor work on Instagram.", false, el("a", { href: igSafe, target: "_blank", rel: "noopener noreferrer", className: "btn-text-link", textContent: "Open Instagram" }));
+      } else {
+        pushChat("Check out our Instagram link in the Quick Contact menu or footer.", false);
+      }
     } else if (q.includes("whatsapp") || q.includes("contact")) {
-      pushChat("You can chat with us directly on WhatsApp.", false, el("a", { href: safeUrl(siteMeta.whatsapp_url), target: "_blank", rel: "noopener noreferrer", className: "btn-text-link", textContent: "Open WhatsApp" }));
+      const waSafe = safeUrl(siteMeta.whatsapp_url);
+      if (waSafe) {
+        pushChat("You can chat with us directly on WhatsApp.", false, el("a", { href: waSafe, target: "_blank", rel: "noopener noreferrer", className: "btn-text-link", textContent: "Open WhatsApp" }));
+      } else {
+        pushChat("Use the booking form to reach our studio directly.", false);
+      }
     } else {
-      pushChat("I can take you to Events, Visual Gallery, Reviews, About Us, Book Event, or Google Meet. Tap a quick button below!", false);
+      pushChat("I can take you to Events, Visual Gallery, Reviews, About Us, Book Event, WhatsApp, or Instagram. Tap a quick button below!", false);
     }
   };
 
   if (chatToggle && chatPanel) {
     pushChat(`Hi! Welcome to ${siteMeta.brand_name}. Where would you like to go?`, false);
-    chatToggle.addEventListener("click", () => {
+    chatToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
       const open = chatPanel.hidden;
       chatPanel.hidden = !open;
       chatToggle.setAttribute("aria-expanded", String(open));
+      if (open) setFabOpen(false);
     });
   }
-  if (chatClose && chatPanel) chatClose.addEventListener("click", () => { chatPanel.hidden = true; });
+  if (chatClose && chatPanel) {
+    chatClose.addEventListener("click", () => {
+      chatPanel.hidden = true;
+      if (chatToggle) chatToggle.setAttribute("aria-expanded", "false");
+    });
+  }
   document.querySelectorAll("#chatbotChips button").forEach((b) => {
     b.addEventListener("click", () => { pushChat(b.textContent, true); handleChatTopic(b.dataset.chat); });
   });
@@ -488,5 +547,40 @@
       chatInput.value = "";
       handleChatTopic(val);
     });
+  }
+
+  // 13. Auto-hide Navigation Rail on scroll (up or down), unhide on cursor move to nav
+  const navRail = document.querySelector(".right-rail-nav");
+  const navHoverZone = document.querySelector(".nav-hover-zone");
+  if (navRail) {
+    let lastScrollY = window.scrollY || window.pageYOffset || 0;
+    const hideNav = () => navRail.classList.add("is-nav-hidden");
+    const showNav = () => navRail.classList.remove("is-nav-hidden");
+
+    window.addEventListener("scroll", () => {
+      const currentY = window.scrollY || window.pageYOffset || 0;
+      if (Math.abs(currentY - lastScrollY) > 2) {
+        if (!navRail.matches(":hover")) {
+          hideNav();
+        }
+        lastScrollY = currentY;
+      }
+    }, { passive: true });
+
+    // Moving cursor toward the navigation area unhides it smoothly
+    document.addEventListener("mousemove", (e) => {
+      if (window.innerWidth <= 768) {
+        if (e.clientY >= window.innerHeight - 64) showNav();
+      } else if (e.clientX <= 92) {
+        showNav();
+      }
+    }, { passive: true });
+
+    if (navHoverZone) {
+      navHoverZone.addEventListener("mouseenter", showNav);
+      navHoverZone.addEventListener("touchstart", showNav, { passive: true });
+    }
+    navRail.addEventListener("mouseenter", showNav);
+    navRail.addEventListener("focusin", showNav);
   }
 })();

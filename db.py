@@ -330,7 +330,6 @@ DEFAULT_SETTINGS = {
     "facebook_url": "",
     "snapchat_url": "",
     "linkedin_url": "",
-    "google_meet_url": "https://calendar.google.com/",
     "about_page_title": "Crafting Spaces That Feel Effortless",
     "about_page_body": (
         "Different Event Planner was founded with one simple belief: every celebration deserves "

@@ -8,13 +8,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/client.css?v=u11">
+  <link rel="stylesheet" href="/static/css/client.css?v=u12">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to main content</a>
   <div class="grain-overlay" aria-hidden="true"></div>
+  <div class="nav-hover-zone" aria-hidden="true"></div>
 
-  <!-- Single Unified Right-Side Hover Icon Navigation -->
+  <!-- Single Unified Left-Side Hover Icon Navigation -->
   <nav class="right-rail-nav" aria-label="Site navigation">
     <a href="#home" class="rail-btn is-active" aria-label="Home">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
@@ -39,10 +40,6 @@
     <button type="button" class="rail-btn js-open-booking-popup" aria-label="Book Event">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
       <span class="rail-label">Book Event</span>
-    </button>
-    <button type="button" class="rail-btn js-open-meet-popup" aria-label="Google Meet">
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
-      <span class="rail-label">Google Meet</span>
     </button>
     <span class="rail-divider" aria-hidden="true"></span>
     <button type="button" class="rail-btn" id="themeToggleBtn" aria-label="Toggle dark mode">
@@ -315,22 +312,19 @@
       </div>
     </section>
 
-    <!-- 5. BOOKING & GOOGLE MEET -->
+    <!-- 5. BOOKING -->
     <section id="booking" class="booking-section section-pad">
       <div class="container booking-grid">
         <div class="reveal">
           <h2 class="section-heading">Book Your Event</h2>
-          <p class="section-lead">Share your mobile number, event type, date, and venue. You can also schedule a quick consultation call on Google Meet.</p>
+          <p class="section-lead">Share your mobile number, event type, date, and venue. Our studio will reach out shortly to confirm availability.</p>
 
           <div style="margin-top: 1.75rem; display: flex; flex-wrap: wrap; gap: 0.75rem;">
-            <button type="button" class="btn-island js-open-meet-popup">
-              <span>Schedule Google Meet</span>
+            <a href="{{ settings.contact_whatsapp or 'https://wa.me/919157193357' }}" target="_blank" rel="noopener noreferrer" class="btn-island">
+              <span>Chat on WhatsApp</span>
               <span class="btn-icon-wrap" aria-hidden="true">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
               </span>
-            </button>
-            <a href="{{ settings.contact_whatsapp or 'https://wa.me/919157193357' }}" target="_blank" rel="noopener noreferrer" class="btn-outline-pill" style="min-height:48px;display:inline-flex;align-items:center;padding-inline:1.35rem;">
-              Chat on WhatsApp
             </a>
           </div>
         </div>
@@ -544,17 +538,34 @@
     </div>
   </footer>
 
-  <!-- Floating WhatsApp Button -->
-  <a href="{{ settings.contact_whatsapp or 'https://wa.me/919157193357' }}" target="_blank" rel="noopener noreferrer" class="fab-whatsapp" aria-label="Chat on WhatsApp">
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.15 1.59 5.95L0 24l6.33-1.66a11.86 11.86 0 0 0 5.73 1.46h.01c6.56 0 11.9-5.34 11.9-11.9 0-3.18-1.24-6.17-3.45-8.42zM12.07 21.8h-.01a9.86 9.86 0 0 1-5.03-1.38l-.36-.21-3.76.99 1-3.66-.23-.37a9.87 9.87 0 0 1-1.51-5.27c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.89-9.9 9.89zm5.43-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.08c.15.2 2.1 3.2 5.08 4.49.71.3 1.26.49 1.69.62.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>
-  </a>
+  <!-- Unified Floating Quick-Connect Launcher (1 button -> opens 3 popups: WhatsApp, Instagram, Guide) -->
+  <div class="fab-dock" id="fabDock">
+    <div class="fab-menu" id="fabMenu" aria-hidden="true">
+      <a href="{{ settings.contact_whatsapp or 'https://wa.me/919157193357' }}" target="_blank" rel="noopener noreferrer" class="fab-item fab-item-whatsapp" aria-label="Chat on WhatsApp" tabindex="-1">
+        <span class="fab-item-label">WhatsApp</span>
+        <span class="fab-item-circle" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.15 1.59 5.95L0 24l6.33-1.66a11.86 11.86 0 0 0 5.73 1.46h.01c6.56 0 11.9-5.34 11.9-11.9 0-3.18-1.24-6.17-3.45-8.42zM12.07 21.8h-.01a9.86 9.86 0 0 1-5.03-1.38l-.36-.21-3.76.99 1-3.66-.23-.37a9.87 9.87 0 0 1-1.51-5.27c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.89-9.9 9.89zm5.43-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.08c.15.2 2.1 3.2 5.08 4.49.71.3 1.26.49 1.69.62.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>
+        </span>
+      </a>
+      <a href="{{ settings.contact_instagram or 'https://instagram.com/different__event' }}" target="_blank" rel="noopener noreferrer" class="fab-item fab-item-instagram" aria-label="Follow on Instagram" tabindex="-1">
+        <span class="fab-item-label">Instagram</span>
+        <span class="fab-item-circle" aria-hidden="true">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>
+        </span>
+      </a>
+      <button type="button" class="fab-item fab-item-guide" id="chatbotToggleBtn" aria-expanded="false" aria-controls="chatbotPanel" aria-label="Open assistant guide" tabindex="-1">
+        <span class="fab-item-label">Guide</span>
+        <span class="fab-item-circle" aria-hidden="true">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        </span>
+      </button>
+    </div>
 
-  <!-- Left-Side Navigation Chatbot Widget -->
-  <div class="chatbot-dock" id="chatbotDock">
-    <button type="button" class="chatbot-fab" id="chatbotToggleBtn" aria-expanded="false" aria-controls="chatbotPanel" aria-label="Open assistant chatbot">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-      <span>Guide</span>
+    <button type="button" class="fab-launcher" id="fabLauncherBtn" aria-expanded="false" aria-controls="fabMenu" aria-label="Quick contact menu">
+      <svg class="fab-icon-open" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+      <svg class="fab-icon-close" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
     </button>
+
     <div class="chatbot-panel" id="chatbotPanel" hidden role="dialog" aria-label="Event Planner Assistant">
       <div class="chatbot-header">
         <strong>{{ settings.brand_name }} Guide</strong>
@@ -567,7 +578,7 @@
         <button type="button" data-chat="reviews">Reviews</button>
         <button type="button" data-chat="about">About Us</button>
         <button type="button" data-chat="book">Book Event</button>
-        <button type="button" data-chat="meet">Google Meet</button>
+        <button type="button" data-chat="instagram">Instagram</button>
       </div>
       <form class="chatbot-input-row" id="chatbotForm">
         <input type="text" id="chatbotInput" placeholder="Ask about events, gallery, reviews…" autocomplete="off">
@@ -598,26 +609,6 @@
     </div>
   </div>
 
-  <!-- Google Meet Scheduling Modal -->
-  <div class="ui-modal-backdrop" id="meetModal" hidden role="dialog" aria-modal="true" aria-labelledby="meetModalTitle">
-    <div class="ui-modal-card" style="max-width: 480px;">
-      <div class="ui-modal-head">
-        <h2 class="font-display" id="meetModalTitle" style="margin:0;font-size:1.75rem;">Schedule Google Meet</h2>
-        <button type="button" class="ui-modal-close" data-close-modal="meetModal" aria-label="Close">&times;</button>
-      </div>
-      <p style="margin:0 0 1.25rem;color:var(--ink-muted);font-size:0.94rem;">Pick a convenient time slot to discuss your event decor, budget, and timeline directly over Google Meet.</p>
-      <div style="display:grid;gap:0.75rem;">
-        <a href="{{ settings.google_meet_url or 'https://calendar.google.com/' }}" target="_blank" rel="noopener noreferrer" class="btn-island" style="justify-content:center;" id="googleMeetLaunchBtn">
-          <span>Open Google Meet Scheduler</span>
-          <span class="btn-icon-wrap" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
-          </span>
-        </a>
-        <a href="{{ settings.contact_whatsapp or 'https://wa.me/919157193357' }}" target="_blank" rel="noopener noreferrer" class="btn-outline-pill" style="text-align:center;padding:0.75rem;">Confirm Call Time on WhatsApp</a>
-      </div>
-    </div>
-  </div>
-
   <!-- Accessible Gallery Lightbox -->
   <div class="lightbox" id="galleryLightbox" role="dialog" aria-modal="true" aria-labelledby="lightboxTitle" aria-hidden="true">
     <div class="lightbox-dialog">
@@ -639,7 +630,7 @@
 
   <script type="application/json" id="galleryData">{{ gallery | tojson }}</script>
   <script type="application/json" id="eventsData">{{ events | tojson }}</script>
-  <script type="application/json" id="siteMeta">{{ {"brand_name": settings.brand_name, "currency_symbol": settings.currency_symbol, "whatsapp_url": settings.contact_whatsapp, "google_meet_url": settings.google_meet_url} | tojson }}</script>
-  <script src="/static/js/client.js?v=u4" defer></script>
+  <script type="application/json" id="siteMeta">{{ {"brand_name": settings.brand_name, "currency_symbol": settings.currency_symbol, "whatsapp_url": settings.contact_whatsapp, "instagram_url": settings.contact_instagram} | tojson }}</script>
+  <script src="/static/js/client.js?v=u5" defer></script>
 </body>
 </html>

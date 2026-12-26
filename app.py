@@ -148,7 +148,6 @@ PUBLIC_SETTING_KEYS = {
     "facebook_url",
     "snapchat_url",
     "linkedin_url",
-    "google_meet_url",
     "about_page_title",
     "about_page_body",
     "footer_tagline",
@@ -165,7 +164,6 @@ EDITABLE_URL_KEYS = {
     "facebook_url",
     "snapchat_url",
     "linkedin_url",
-    "google_meet_url",
 }
 
 SETTING_MAX_LENGTHS = {
@@ -2189,7 +2187,7 @@ def api_admin_update_settings(session_row):
                 continue
             max_len = SETTING_MAX_LENGTHS.get(key, 1000)
             val = clean_text(raw_val, max_len)
-            if key in ("facebook_url", "snapchat_url", "linkedin_url", "google_meet_url") and val:
+            if key in ("facebook_url", "snapchat_url", "linkedin_url") and val:
                 try:
                     val = normalize_https_url(val)
                 except ValueError as exc:
