@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/client.css?v=u13">
+  <link rel="stylesheet" href="/static/css/client.css?v=u14">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -50,44 +50,103 @@
   </nav>
 
   <main id="main-content">
-    <!-- 1. HOME / HERO -->
-    <section id="home" class="hero">
-      <div class="container hero-grid">
-        <div>
-          <div class="hero-brand-line">
-            {% if settings.logo_url %}
-              <img src="{{ settings.logo_url }}" alt="{{ settings.brand_name }}" class="hero-brand-logo">
-            {% else %}
-              <span class="brand-mark">{{ settings.brand_monogram or 'DE' }}</span>
-              <span class="hero-brand-name">{{ settings.brand_name }}</span>
-            {% endif %}
-          </div>
-          <h1 class="hero-title" id="heroTitle">{{ settings.hero_title }}</h1>
-          <p class="hero-subtitle" id="heroSubtitle">{{ settings.hero_subtitle }}</p>
+    <!-- 1. CREATIVE EDITORIAL CINEMA HERO -->
+    {% set hero_primary = settings.hero_image_url or '/static/images/hero-gala.jpg' %}
+    {% set hero_slides = [
+      {"url": hero_primary, "label": "Signature Gala", "num": "01"},
+      {"url": "/static/images/event-wedding.jpg", "label": "Wedding Architecture", "num": "02"},
+      {"url": "/static/images/event-sangeet.jpg", "label": "Sangeet & Soirée", "num": "03"},
+      {"url": "/static/images/gallery-detail.jpg", "label": "Tablescape Craft", "num": "04"}
+    ] %}
+    <header id="home" class="hero hero-cinema">
+      <!-- Crossfading full-bleed background showcase -->
+      <div class="hero-cinema-media" aria-hidden="true">
+        <img id="heroCoverImg" class="hero-bg-img is-active" src="{{ hero_primary }}" alt="{{ settings.brand_name }} showcase" loading="eager">
+        <img id="heroCoverImgAlt" class="hero-bg-img" src="/static/images/event-wedding.jpg" alt="" loading="eager">
+        <div class="hero-cinema-scrim"></div>
+      </div>
 
-          <div class="hero-actions">
-            <button type="button" class="btn-island js-open-booking-popup">
+      <!-- Editorial top masthead -->
+      <div class="container hero-masthead">
+        <a href="#home" class="hero-brand-line hero-brand-light">
+          {% if settings.logo_url %}
+            <img src="{{ settings.logo_url }}" alt="{{ settings.brand_name }}" class="hero-brand-logo">
+          {% else %}
+            <span class="brand-mark brand-mark-light">{{ settings.brand_monogram or 'DE' }}</span>
+            <span class="hero-brand-name">{{ settings.brand_name }}</span>
+          {% endif %}
+        </a>
+        <div class="hero-masthead-right">
+          <span class="hero-masthead-tagline">{{ settings.brand_tagline or 'We create, you celebrate' }}</span>
+          <button type="button" class="hero-masthead-cta js-open-booking-popup">Reserve Date</button>
+        </div>
+      </div>
+
+      <!-- Monumental editorial centerpiece -->
+      <div class="container hero-cinema-body">
+        <div class="hero-cinema-copy">
+          <h1 class="hero-title hero-cinema-title" id="heroTitle">{{ settings.hero_title }}</h1>
+          <p class="hero-subtitle hero-cinema-subtitle" id="heroSubtitle">{{ settings.hero_subtitle }}</p>
+
+          <div class="hero-actions hero-cinema-actions">
+            <button type="button" class="btn-island btn-island-light js-open-booking-popup" id="heroPrimaryCta">
               <span>{{ settings.hero_cta_label or 'Book Your Event' }}</span>
               <span class="btn-icon-wrap" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
               </span>
             </button>
-            <a href="/events" class="btn-text-link">
-              <span>Our Events ({{ events | length }})</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+            <a href="/events" class="hero-ghost-link" id="heroSecondaryCta">
+              <span>Explore Our Events ({{ events | length }})</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
             </a>
           </div>
         </div>
 
-        <div class="hero-visual">
-          <div class="bezel">
-            <div class="bezel-inner hero-frame-inner">
-              <img id="heroCoverImg" src="{{ settings.hero_image_url or '/static/images/hero-gala.jpg' }}" alt="{{ settings.brand_name }} showcase" loading="eager">
-            </div>
-          </div>
+        <!-- Interactive layered backdrop selector -->
+        <div class="hero-showcase-picker" role="tablist" aria-label="Featured showcase scenes">
+          {% for slide in hero_slides %}
+          <button
+            type="button"
+            class="hero-thumb-card {% if loop.first %}is-active{% endif %}"
+            role="tab"
+            aria-selected="{{ 'true' if loop.first else 'false' }}"
+            data-hero-src="{{ slide.url }}"
+            data-hero-label="{{ slide.label }}"
+            id="heroSlideBtn{{ loop.index }}"
+          >
+            <img src="{{ slide.url }}" alt="{{ slide.label }}" loading="eager">
+            <span class="hero-thumb-meta">
+              <span class="hero-thumb-num">{{ slide.num }}</span>
+              <span class="hero-thumb-name">{{ slide.label }}</span>
+            </span>
+          </button>
+          {% endfor %}
         </div>
       </div>
-    </section>
+
+      <!-- Bottom editorial hairline with live studio stats & scroll cue -->
+      <div class="container hero-cinema-footer">
+        <div class="hero-stats-strip">
+          <div class="hero-stat-item">
+            <span class="hero-stat-value">{{ settings.stat_one_value or '12' }}</span>
+            <span class="hero-stat-label">{{ settings.stat_one_label or 'Commissions per year' }}</span>
+          </div>
+          <div class="hero-stat-item">
+            <span class="hero-stat-value">{{ settings.stat_two_value or '90+' }}</span>
+            <span class="hero-stat-label">{{ settings.stat_two_label or 'Celebrations delivered' }}</span>
+          </div>
+          <div class="hero-stat-item">
+            <span class="hero-stat-value">{{ settings.stat_three_value or '14' }}</span>
+            <span class="hero-stat-label">{{ settings.stat_three_label or 'Destinations served' }}</span>
+          </div>
+        </div>
+
+        <a href="#events" class="hero-scroll-cue" aria-label="Scroll to Our Events">
+          <span>Scroll</span>
+          <span class="hero-scroll-line" aria-hidden="true"></span>
+        </a>
+      </div>
+    </header>
 
     <!-- 2. OUR EVENTS (Direct Photo/Video Sliders, No Guest Capacity/Deliverables/Short Summary/Signature) -->
     <section id="events" class="section-pad">
@@ -631,6 +690,6 @@
   <script type="application/json" id="galleryData">{{ gallery | tojson }}</script>
   <script type="application/json" id="eventsData">{{ events | tojson }}</script>
   <script type="application/json" id="siteMeta">{{ {"brand_name": settings.brand_name, "currency_symbol": settings.currency_symbol, "whatsapp_url": settings.contact_whatsapp, "instagram_url": settings.contact_instagram} | tojson }}</script>
-  <script src="/static/js/client.js?v=u6" defer></script>
+  <script src="/static/js/client.js?v=u7" defer></script>
 </body>
 </html>

@@ -612,4 +612,62 @@
       if (isTouchDevice() && (window.scrollY || 0) <= 40) showNav();
     }, { passive: true });
   }
+
+  // 14. Editorial Cinema Hero Backdrop Switcher (click + gentle auto-cycle)
+  const heroBgA = document.getElementById("heroCoverImg");
+  const heroBgB = document.getElementById("heroCoverImgAlt");
+  const heroBtns = Array.from(document.querySelectorAll(".hero-thumb-card[data-hero-src]"));
+  const heroSection = document.getElementById("home");
+  if (heroBgA && heroBgB && heroBtns.length > 1) {
+    let activeBg = heroBgA;
+    let standbyBg = heroBgB;
+    let heroIdx = 0;
+    let heroTimer = null;
+    const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const selectHeroSlide = (nextIdx) => {
+      const idx = (nextIdx + heroBtns.length) % heroBtns.length;
+      const btn = heroBtns[idx];
+      const nextUrl = safeUrl(btn.dataset.heroSrc || "");
+      if (!nextUrl) return;
+      heroIdx = idx;
+
+      heroBtns.forEach((b, i) => {
+        const active = i === idx;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+
+      if (activeBg.getAttribute("src") === nextUrl) return;
+      standbyBg.setAttribute("src", nextUrl);
+      // Swap active class to trigger smooth CSS crossfade + subtle scale ease
+      standbyBg.classList.add("is-active");
+      activeBg.classList.remove("is-active");
+      const prev = activeBg;
+      activeBg = standbyBg;
+      standbyBg = prev;
+    };
+
+    const startHeroCycle = () => {
+      if (reducedMotion) return;
+      clearInterval(heroTimer);
+      heroTimer = setInterval(() => {
+        if (document.hidden) return;
+        selectHeroSlide(heroIdx + 1);
+      }, 6500);
+    };
+
+    heroBtns.forEach((btn, i) => {
+      btn.addEventListener("click", () => {
+        selectHeroSlide(i);
+        startHeroCycle();
+      });
+    });
+
+    if (heroSection) {
+      heroSection.addEventListener("mouseenter", () => clearInterval(heroTimer));
+      heroSection.addEventListener("mouseleave", startHeroCycle);
+    }
+    startHeroCycle();
+  }
 })();
