@@ -266,12 +266,12 @@
     bindSanitizer(document.getElementById("client_email"), /[^A-Za-z0-9._%+\-@]/g, 160);
     bindSanitizer(document.getElementById("city"), /[^A-Za-z ]/g, 100);
     bindSanitizer(document.getElementById("venue"), /[^A-Za-z0-9 ]/g, 200);
-    bindSanitizer(document.getElementById("notes"), /[^A-Za-z0-9 ]/g, 800);
+    bindSanitizer(document.getElementById("notes"), /[^A-Za-z0-9 ]/g, 100);
 
     const notesInp = document.getElementById("notes");
     const notesCnt = bookingForm.querySelector(".js-notes-counter");
     if (notesInp && notesCnt) {
-      notesInp.addEventListener("input", () => { notesCnt.textContent = `${notesInp.value.length} / 800`; });
+      notesInp.addEventListener("input", () => { notesCnt.textContent = `${notesInp.value.length} / 100`; });
     }
     const photoInp = document.getElementById("theme_photo");
     const photoLbl = bookingForm.querySelector(".js-photo-name");
@@ -385,7 +385,7 @@
       newBtn.addEventListener("click", () => {
         bookingForm.reset();
         clearErr();
-        if (notesCnt) notesCnt.textContent = "0 / 800";
+        if (notesCnt) notesCnt.textContent = "0 / 100";
         if (photoLbl) photoLbl.textContent = "No file selected";
         successCard.hidden = true;
         bookingForm.hidden = false;

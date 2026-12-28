@@ -585,9 +585,9 @@
             <div class="field-group field-full">
               <div style="display: flex; justify-content: space-between;">
                 <label for="notes" class="field-label">Notes</label>
-                <span class="char-counter js-notes-counter">0 / 800</span>
+                <span class="char-counter js-notes-counter">0 / 100</span>
               </div>
-              <textarea id="notes" name="notes" class="field-textarea" placeholder="Theme inspiration, timing notes" maxlength="800"></textarea>
+              <textarea id="notes" name="notes" class="field-textarea" placeholder="Theme inspiration, timing notes" maxlength="100"></textarea>
               <span class="field-error" data-error-for="notes"></span>
             </div>
 
@@ -654,6 +654,6 @@
   <script type="application/json" id="galleryData">{{ gallery | tojson }}</script>
   <script type="application/json" id="eventsData">{{ events | tojson }}</script>
   <script type="application/json" id="siteMeta">{{ {"brand_name": settings.brand_name, "currency_symbol": settings.currency_symbol, "whatsapp_url": settings.contact_whatsapp, "instagram_url": settings.contact_instagram} | tojson }}</script>
-  <script src="/static/js/client.js?v=u22" defer></script>
+  <script src="/static/js/client.js?v=u24" defer></script>
 </body>
 </html>

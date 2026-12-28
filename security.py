@@ -739,7 +739,7 @@ def validate_booking_payload(data: dict) -> Tuple[Optional[dict], dict]:
     extra_dates = clean_text(data.get("extra_dates"), 200)
     venue = clean_text(data.get("venue"), 200)
     budget = clean_text(data.get("budget"), 100)
-    notes = clean_text(data.get("notes"), 800)
+    notes = clean_text(data.get("notes"), 100)
 
     if len(name) < 2 or not re.match(r"^[A-Za-z ]+$", name):
         errors["name"] = "Please enter your full name using alphabets and spaces only."
@@ -787,8 +787,8 @@ def validate_booking_payload(data: dict) -> Tuple[Optional[dict], dict]:
     if notes and not re.match(r"^[A-Za-z0-9 ]+$", notes):
         errors["notes"] = "Notes must contain letters, numbers, and spaces only (no special characters)."
 
-    if len(str(data.get("notes") or "")) > 800:
-        errors["notes"] = "Notes must be 800 characters or fewer."
+    if len(str(data.get("notes") or "")) > 100:
+        errors["notes"] = "Notes must be 100 characters or fewer."
 
     if errors:
         return None, errors
