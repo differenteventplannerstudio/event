@@ -1853,9 +1853,11 @@ main, .site-footer {
 }
 
 .compact-popup-form .field-textarea {
-  min-height: 62px;
+  min-height: 54px;
+  height: 54px;
   padding: 0.4rem 0.65rem;
   font-size: 0.85rem;
+  resize: none;
 }
 
 .compact-popup-form .field-error {
@@ -1865,5 +1867,17 @@ main, .site-footer {
 
 .compact-popup-form .field-error:empty {
   display: none;
+}
+
+/* Keep hero content & footer clear of the fixed left rail and floating button */
+@media (min-width: 769px) {
+  .hero-cinema .hero-masthead,
+  .hero-cinema .hero-cinema-body,
+  .hero-cinema .hero-cinema-footer {
+    padding-left: 4.75rem;
+  }
+  .site-footer .footer-bottom {
+    padding-right: 4.5rem;
+  }
 }
 
