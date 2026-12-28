@@ -238,11 +238,36 @@
   // 8. Booking Form Submission (Mobile REQUIRED, Email OPTIONAL, NO OTP)
   const bookingForm = document.getElementById("bookingForm");
   if (bookingForm) {
-    const dateInput = document.getElementById("event_date");
-    if (dateInput) {
+    const lockDatePicker = (el) => {
+      if (!el) return;
       const t = new Date();
-      dateInput.min = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
-    }
+      el.min = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+      el.addEventListener("keydown", (e) => {
+        const allow = ["Tab", "Shift", "Enter", "Escape", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Backspace", "Delete"];
+        if (!allow.includes(e.key)) e.preventDefault();
+      });
+      el.addEventListener("paste", (e) => e.preventDefault());
+    };
+    lockDatePicker(document.getElementById("event_date"));
+    lockDatePicker(document.getElementById("extra_dates"));
+
+    // Global real-time input sanitization (no special characters except @ and . in email)
+    const bindSanitizer = (input, regex, maxLen) => {
+      if (!input) return;
+      input.addEventListener("input", () => {
+        let val = input.value.replace(regex, "");
+        if (maxLen && val.length > maxLen) val = val.slice(0, maxLen);
+        if (input.value !== val) input.value = val;
+      });
+    };
+
+    bindSanitizer(document.getElementById("client_name"), /[^A-Za-z ]/g, 120);
+    bindSanitizer(document.getElementById("client_phone"), /[^0-9]/g, 10);
+    bindSanitizer(document.getElementById("client_email"), /[^A-Za-z0-9._%+\-@]/g, 160);
+    bindSanitizer(document.getElementById("city"), /[^A-Za-z ]/g, 100);
+    bindSanitizer(document.getElementById("venue"), /[^A-Za-z0-9 ]/g, 200);
+    bindSanitizer(document.getElementById("notes"), /[^A-Za-z0-9 ]/g, 800);
+
     const notesInp = document.getElementById("notes");
     const notesCnt = bookingForm.querySelector(".js-notes-counter");
     if (notesInp && notesCnt) {
@@ -272,18 +297,60 @@
       const inp = bookingForm.querySelector(`[name="${field}"]`);
       if (inp) inp.classList.add("is-invalid");
     };
+    const clearFieldErr = (field) => {
+      const eNode = bookingForm.querySelector(`[data-error-for="${field}"]`);
+      if (eNode) eNode.textContent = "";
+      const inp = bookingForm.querySelector(`[name="${field}"]`);
+      if (inp) inp.classList.remove("is-invalid");
+    };
+
+    // Immediately hide field error message once the user enters a valid value
+    const emailReLive = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24}$/;
+    const fieldValidators = {
+      name: (v) => v.trim().length >= 2 && /^[A-Za-z ]+$/.test(v.trim()),
+      phone: (v) => /^\d{10}$/.test(v.replace(/\D/g, "")),
+      email: (v) => !v.trim() || emailReLive.test(v.trim()),
+      city: (v) => !v.trim() || /^[A-Za-z ]+$/.test(v.trim()),
+      event_type: (v) => v.trim().length > 0,
+      event_date: (v) => /^\d{4}-\d{2}-\d{2}$/.test(v),
+      extra_dates: (v) => !v.trim() || /^\d{4}-\d{2}-\d{2}$/.test(v),
+      venue: (v) => v.trim().length >= 2 && /^[A-Za-z0-9 ]+$/.test(v.trim()),
+      budget: () => true,
+      notes: (v) => !v.trim() || /^[A-Za-z0-9 ]+$/.test(v.trim()),
+    };
+    Object.entries(fieldValidators).forEach(([field, isValid]) => {
+      const inp = bookingForm.querySelector(`[name="${field}"]`);
+      if (!inp) return;
+      const handler = () => {
+        if (isValid(inp.value || "")) {
+          clearFieldErr(field);
+          if (alertBox && !bookingForm.querySelector(".is-invalid")) {
+            alertBox.hidden = true;
+            alertBox.textContent = "";
+          }
+        }
+      };
+      inp.addEventListener("input", handler);
+      inp.addEventListener("change", handler);
+    });
 
     bookingForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       clearErr();
+      const nameVal = (bookingForm.name.value || "").trim();
       const digits = (bookingForm.phone.value || "").replace(/\D/g, "");
-      const validPhone = digits.length === 10 || (digits.length === 12 && digits.startsWith("91"));
+      const emailVal = (bookingForm.email.value || "").trim();
+      const cityVal = (bookingForm.city.value || "").trim();
+      const venueVal = (bookingForm.venue.value || "").trim();
+      const emailRe = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24}$/;
       let bad = false;
-      if ((bookingForm.name.value || "").trim().length < 2) { showErr("name", "Enter your full name."); bad = true; }
-      if (!validPhone) { showErr("phone", "Enter a valid 10-digit mobile number."); bad = true; }
+      if (nameVal.length < 2 || !/^[A-Za-z ]+$/.test(nameVal)) { showErr("name", "Use alphabets and spaces only (min 2 letters)."); bad = true; }
+      if (!/^\d{10}$/.test(digits)) { showErr("phone", "Enter exactly 10 digits."); bad = true; }
+      if (emailVal && !emailRe.test(emailVal)) { showErr("email", "Enter a valid email (e.g. name@domain.com)."); bad = true; }
+      if (cityVal && !/^[A-Za-z ]+$/.test(cityVal)) { showErr("city", "City must contain alphabets and spaces only."); bad = true; }
       if (!(bookingForm.event_type.value || "").trim()) { showErr("event_type", "Select an event type."); bad = true; }
-      if (!(bookingForm.event_date.value || "").trim()) { showErr("event_date", "Select an event date."); bad = true; }
-      if ((bookingForm.venue.value || "").trim().length < 2) { showErr("venue", "Enter the venue."); bad = true; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(bookingForm.event_date.value || "")) { showErr("event_date", "Select a valid date from the picker."); bad = true; }
+      if (venueVal.length < 2 || !/^[A-Za-z0-9 ]+$/.test(venueVal)) { showErr("venue", "Venue must use letters, numbers, and spaces only."); bad = true; }
       if (bad) return;
 
       const fd = new FormData(bookingForm);
@@ -330,6 +397,19 @@
   const revForm = document.getElementById("clientReviewForm");
   const revMsg = document.getElementById("clientReviewMsg");
   if (revForm) {
+    [
+      [revForm.author_name, /[^A-Za-z ]/g, 120],
+      [revForm.event_type, /[^A-Za-z0-9 ]/g, 80],
+      [revForm.event_location, /[^A-Za-z ]/g, 80],
+      [revForm.quote, /[^A-Za-z0-9 ]/g, 800],
+    ].forEach(([node, rx, max]) => {
+      if (!node) return;
+      node.addEventListener("input", () => {
+        let v = node.value.replace(rx, "");
+        if (v.length > max) v = v.slice(0, max);
+        if (node.value !== v) node.value = v;
+      });
+    });
     revForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (revMsg) revMsg.hidden = true;
@@ -475,6 +555,12 @@
   const chatMsgs = document.getElementById("chatbotMessages");
   const chatForm = document.getElementById("chatbotForm");
   const chatInput = document.getElementById("chatbotInput");
+  if (chatInput) {
+    chatInput.addEventListener("input", () => {
+      const clean = chatInput.value.replace(/[^A-Za-z0-9 ]/g, "");
+      if (chatInput.value !== clean) chatInput.value = clean;
+    });
+  }
 
   const pushChat = (text, isUser, actionLink) => {
     if (!chatMsgs) return;

@@ -709,11 +709,25 @@ def send_client_whatsapp_confirmed_api(to_phone_digits: str, booking: dict, bran
         return False
 
 
+ALLOWED_BUDGET_RANGES = {
+    "0 - 25,000",
+    "26,000 - 50,000",
+    "51,000 - 1,00,000",
+    "1,00,001 - 2,00,000",
+    "Above 2,00,000",
+}
+
+
 def validate_booking_payload(data: dict) -> Tuple[Optional[dict], dict]:
     """
     Strict server-side validation for client booking requests.
-    Requires name, valid 10-digit phone (REQUIRED), optional email (validated if provided),
-    event_type, real calendar YYYY-MM-DD event_date, venue. Notes capped at 800 chars.
+    - Name: alphabets and spaces only (min 2 chars)
+    - Mobile: exactly 10 digits (REQUIRED)
+    - Email: optional, strict email format if provided
+    - City: optional, alphabets and spaces only
+    - Event date: real calendar YYYY-MM-DD
+    - Budget: optional, must match one of the 5 allowed ranges
+    - Venue & Notes: alphanumeric and spaces only (no special characters)
     """
     errors: dict[str, str] = {}
     name = clean_text(data.get("name"), 120)
@@ -727,17 +741,18 @@ def validate_booking_payload(data: dict) -> Tuple[Optional[dict], dict]:
     budget = clean_text(data.get("budget"), 100)
     notes = clean_text(data.get("notes"), 800)
 
-    if len(name) < 2:
-        errors["name"] = "Please enter your full name (at least 2 characters)."
+    if len(name) < 2 or not re.match(r"^[A-Za-z ]+$", name):
+        errors["name"] = "Please enter your full name using alphabets and spaces only."
 
-    phone_digits = "".join(ch for ch in phone if ch.isdigit())
-    valid_phone = len(phone_digits) == 10 or (len(phone_digits) == 12 and phone_digits.startswith("91"))
-
-    if not valid_phone:
-        errors["phone"] = "Please enter a valid 10-digit mobile number."
+    phone_digits = phone.strip()
+    if not re.match(r"^\d{10}$", phone_digits):
+        errors["phone"] = "Please enter a valid 10-digit mobile number (digits only)."
 
     if email and ("@" not in email or not EMAIL_RE.match(email)):
-        errors["email"] = "Please enter a valid email address."
+        errors["email"] = "Please enter a valid email address (e.g. name@domain.com)."
+
+    if city and not re.match(r"^[A-Za-z ]+$", city):
+        errors["city"] = "City must contain alphabets and spaces only."
 
     if len(event_type) < 2:
         errors["event_type"] = "Please select an event type."
@@ -754,8 +769,23 @@ def validate_booking_payload(data: dict) -> Tuple[Optional[dict], dict]:
         except ValueError:
             errors["event_date"] = "Please enter a real calendar date (YYYY-MM-DD)."
 
-    if len(venue) < 2:
-        errors["venue"] = "Please enter the venue."
+    if extra_dates:
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", extra_dates):
+            errors["extra_dates"] = "Please select a valid extra date (YYYY-MM-DD)."
+        else:
+            try:
+                date.fromisoformat(extra_dates)
+            except ValueError:
+                errors["extra_dates"] = "Please select a real calendar extra date."
+
+    if len(venue) < 2 or not re.match(r"^[A-Za-z0-9 ]+$", venue):
+        errors["venue"] = "Please enter the venue using letters, numbers, and spaces only."
+
+    if budget and budget not in ALLOWED_BUDGET_RANGES:
+        errors["budget"] = "Please select a valid budget range."
+
+    if notes and not re.match(r"^[A-Za-z0-9 ]+$", notes):
+        errors["notes"] = "Notes must contain letters, numbers, and spaces only (no special characters)."
 
     if len(str(data.get("notes") or "")) > 800:
         errors["notes"] = "Notes must be 800 characters or fewer."
@@ -766,7 +796,7 @@ def validate_booking_payload(data: dict) -> Tuple[Optional[dict], dict]:
     return {
         "client_name": name,
         "client_email": email,
-        "client_phone": phone,
+        "client_phone": phone_digits,
         "city": city,
         "event_type": event_type,
         "event_date": event_date,

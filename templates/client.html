@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>{{ settings.brand_name }} — {{ settings.brand_tagline }}</title>
   <meta name="description" content="{{ settings.hero_subtitle }}">
+  <meta property="og:title" content="{{ settings.brand_name }} — {{ settings.brand_tagline }}">
+  <meta property="og:description" content="{{ settings.hero_subtitle }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/client.css?v=u19">
+  <link rel="stylesheet" href="/static/css/client.css?v=u22">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -294,254 +296,91 @@
       </div>
     </section>
 
-    <!-- 4. REVIEWS (Admin-Approved + Submit Review Form + Google Review Button) -->
-    <section id="reviews" class="reviews-section section-pad">
+    <!-- 4. SIMPLE CLICKABLE REVIEW LINK (replaced large Reviews section) -->
+    <section id="reviews" class="review-link-band">
+      <div class="container review-link-inner reveal">
+        <span class="review-link-label">Loved our work?</span>
+        <a href="{{ settings.google_review_url }}" target="_blank" rel="noopener noreferrer" class="btn-island" id="googleReviewBtn">
+          <span>Review Us on Google</span>
+          <span class="btn-icon-wrap" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
+          </span>
+        </a>
+      </div>
+    </section>
+
+    <!-- 4b. WHY PLAN WITH US (Original Trust Strip) -->
+    <section id="why-us" class="trust-band section-pad">
       <div class="container">
-        <div class="reviews-layout">
-          <div class="reveal reviews-intro">
-            <h2 class="section-heading">{{ settings.google_reviews_heading or 'Client Reviews' }}</h2>
-            <p class="section-lead">{{ settings.google_reviews_note }}</p>
-
-            <!-- Google Review Button (kept here in Reviews, removed from bottom footer) -->
-            <div class="reviews-google-cta" style="margin-top: 1.5rem;">
-              <a href="{{ settings.google_review_url }}" target="_blank" rel="noopener noreferrer" class="btn-island btn-island-light" id="googleReviewBtn">
-                <span>Review Us on Google</span>
-                <span class="btn-icon-wrap" aria-hidden="true">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
-                </span>
-              </a>
+        <div class="trust-header reveal">
+          <h2 class="section-heading">Why Clients Trust Us</h2>
+          <p class="section-lead">Simple process, clear pricing, and calm execution from first call to final handover.</p>
+        </div>
+        <div class="trust-grid">
+          <article class="bezel reveal">
+            <div class="bezel-inner trust-card">
+              <span class="trust-index">01</span>
+              <h3 class="trust-title">Custom Concepts</h3>
+              <p class="trust-copy">Themes, florals, and layouts tailored around your venue, taste, and celebration mood.</p>
             </div>
-
-            <!-- Submit a Review (goes to Admin Panel for approval first) -->
-            <div class="bezel-dark reviews-submit-box" style="margin-top: 2rem;">
-              <div class="bezel-dark-inner" style="padding: 1.6rem;">
-                <h3 class="font-display" style="margin: 0 0 0.4rem; font-size: 1.55rem; color: #f8f5ef;">Share Your Experience</h3>
-                <p style="margin: 0 0 1.1rem; font-size: 0.85rem; color: rgba(248,245,239,0.72);">Submitted reviews appear on our site after studio approval.</p>
-                <form id="clientReviewForm" class="review-submit-form" novalidate>
-                  <div class="honeypot-wrap" aria-hidden="true">
-                    <input type="text" name="website" tabindex="-1" autocomplete="off">
-                  </div>
-                  <input class="field-input field-dark" type="text" name="author_name" placeholder="Your Name *" maxlength="120" required>
-                  <div class="form-grid" style="gap: 0.65rem;">
-                    <input class="field-input field-dark" type="text" name="event_type" placeholder="Event Type" maxlength="80">
-                    <select class="field-select field-dark" name="rating" aria-label="Rating">
-                      <option value="5">5 Stars</option>
-                      <option value="4">4 Stars</option>
-                      <option value="3">3 Stars</option>
-                      <option value="2">2 Stars</option>
-                      <option value="1">1 Star</option>
-                    </select>
-                  </div>
-                  <input class="field-input field-dark" type="text" name="event_location" placeholder="City (optional)" maxlength="80">
-                  <textarea class="field-textarea field-dark" name="quote" placeholder="Write your review *" maxlength="800" required style="min-height: 86px;"></textarea>
-                  <div id="clientReviewMsg" class="review-form-msg" hidden></div>
-                  <button type="submit" class="btn-island btn-island-light" id="submitReviewBtn">
-                    <span>Submit for Approval</span>
-                    <span class="btn-icon-wrap" aria-hidden="true">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
-                    </span>
-                  </button>
-                </form>
-              </div>
+          </article>
+          <article class="bezel reveal">
+            <div class="bezel-inner trust-card">
+              <span class="trust-index">02</span>
+              <h3 class="trust-title">Clear Quotations</h3>
+              <p class="trust-copy">Itemized quotes with transparent pricing, advance tracking, and digital PDF receipts.</p>
             </div>
-          </div>
-
-          <div class="reviews-slider-wrap">
-            <div class="reviews-cards-stack" id="reviewsStack" aria-live="polite">
-              {% for rev in reviews %}
-              <article class="bezel-dark reveal">
-                <div class="bezel-dark-inner review-card-inner">
-                  <div class="google-stars" aria-label="{{ rev.rating }} out of 5 stars">
-                    {% for _ in range(rev.rating) %}
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.77 5.82 21 7 14.14l-5-4.87 6.91-1.01L12 2z"/></svg>
-                    {% endfor %}
-                  </div>
-                  <blockquote class="review-quote">&ldquo;{{ rev.quote }}&rdquo;</blockquote>
-                  <div class="review-author-row">
-                    <div>
-                      <div class="review-author">{{ rev.author_name }}</div>
-                      <div class="review-meta">{{ rev.event_type }}{% if rev.event_location %} · {{ rev.event_location }}{% endif %}</div>
-                    </div>
-                    <span class="review-source-pill">{{ rev.source }}</span>
-                  </div>
-                </div>
-              </article>
-              {% endfor %}
+          </article>
+          <article class="bezel reveal">
+            <div class="bezel-inner trust-card">
+              <span class="trust-index">03</span>
+              <h3 class="trust-title">Single-Point Team</h3>
+              <p class="trust-copy">Design, setup, lighting, and on-site coordination handled under one dedicated team.</p>
             </div>
-            <div class="reviews-slider-controls" id="reviewsSliderControls" aria-label="Review slides navigation">
-              <button type="button" class="reviews-nav-btn" id="reviewsPrevBtn" aria-label="Previous review">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-              </button>
-              <div class="reviews-slider-dots" id="reviewsSliderDots" role="tablist" aria-label="Select review"></div>
-              <span class="reviews-slide-count" id="reviewsSlideCount" aria-hidden="true"></span>
-              <button type="button" class="reviews-nav-btn" id="reviewsNextBtn" aria-label="Next review">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
-              </button>
+          </article>
+          <article class="bezel reveal">
+            <div class="bezel-inner trust-card">
+              <span class="trust-index">04</span>
+              <h3 class="trust-title">On-Time Handover</h3>
+              <p class="trust-copy">Structured scheduling so every detail is ready before your guests arrive.</p>
             </div>
-          </div>
+          </article>
         </div>
       </div>
     </section>
 
-    <!-- 5. BOOKING -->
-    <section id="booking" class="booking-section section-pad">
-      <div class="container booking-grid">
-        <div class="reveal booking-intro">
-          <h2 class="section-heading">Book Your Event</h2>
-          <p class="section-lead">Share your mobile number, event type, date, and venue. Our studio will reach out shortly to confirm availability.</p>
-
-          <div class="booking-wa-wrap" style="margin-top: 1.75rem; display: flex; flex-wrap: wrap; gap: 0.75rem;">
-            <a href="{{ settings.contact_whatsapp or 'https://wa.me/919157193357' }}" target="_blank" rel="noopener noreferrer" class="btn-island">
-              <span>Chat on WhatsApp</span>
-              <span class="btn-icon-wrap" aria-hidden="true">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>
-              </span>
-            </a>
-          </div>
+    <!-- 4c. COMMON QUESTIONS (Original Buyer-Objection FAQ) -->
+    <section id="faq" class="faq-band section-pad">
+      <div class="container faq-wrap">
+        <div class="faq-header reveal">
+          <h2 class="section-heading">Common Questions</h2>
+          <p class="section-lead">Quick answers before you lock your event date.</p>
         </div>
-
-        <div class="bezel reveal booking-form-card">
-          <div class="bezel-inner booking-form-inner" id="inlineBookingContainer">
-            <form class="js-booking-form" id="bookingForm" novalidate enctype="multipart/form-data">
-              <div class="honeypot-wrap" aria-hidden="true">
-                <label for="website">Website</label>
-                <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
-              </div>
-
-              <div class="form-grid">
-                <div class="field-group field-full">
-                  <label for="client_name" class="field-label">Full Name *</label>
-                  <input type="text" id="client_name" name="name" class="field-input" placeholder="e.g. Riya Sharma" maxlength="120" required autocomplete="name">
-                  <span class="field-error" data-error-for="name"></span>
-                </div>
-
-                <!-- Mobile Number FIRST & REQUIRED (No OTP) -->
-                <div class="field-group">
-                  <label for="client_phone" class="field-label">Mobile Number (10 digits) *</label>
-                  <input type="tel" id="client_phone" name="phone" class="field-input" placeholder="9000012345" maxlength="15" inputmode="numeric" required autocomplete="tel">
-                  <span class="field-error" data-error-for="phone"></span>
-                </div>
-
-                <!-- Email OPTIONAL -->
-                <div class="field-group">
-                  <label for="client_email" class="field-label">Email Address (optional)</label>
-                  <input type="email" id="client_email" name="email" class="field-input" placeholder="you@example.com" maxlength="160" autocomplete="email">
-                  <span class="field-error" data-error-for="email"></span>
-                </div>
-
-                <div class="field-group">
-                  <label for="city" class="field-label">City</label>
-                  <input type="text" id="city" name="city" class="field-input" placeholder="e.g. Ahmedabad, Surat" maxlength="100">
-                  <span class="field-error" data-error-for="city"></span>
-                </div>
-
-                <div class="field-group">
-                  <label for="event_type" class="field-label">Event Type *</label>
-                  <select id="event_type" name="event_type" class="field-select" required>
-                    <option value="">Select an event type</option>
-                    {% for evt in events %}
-                    <option value="{{ evt.title }}">{{ evt.title }}</option>
-                    {% endfor %}
-                  </select>
-                  <span class="field-error" data-error-for="event_type"></span>
-                </div>
-
-                <div class="field-group">
-                  <label for="event_date" class="field-label">Event Date *</label>
-                  <input type="date" id="event_date" name="event_date" class="field-input" required>
-                  <span class="field-error" data-error-for="event_date"></span>
-                </div>
-
-                <div class="field-group">
-                  <label for="extra_dates" class="field-label">Extra Dates (optional)</label>
-                  <input type="text" id="extra_dates" name="extra_dates" class="field-input" placeholder="e.g. 2027-03-16" maxlength="200">
-                  <span class="field-error" data-error-for="extra_dates"></span>
-                </div>
-
-                <div class="field-group">
-                  <label for="venue" class="field-label">Venue *</label>
-                  <input type="text" id="venue" name="venue" class="field-input" placeholder="Venue / Hall / Lawn" maxlength="200" required>
-                  <span class="field-error" data-error-for="venue"></span>
-                </div>
-
-                <div class="field-group">
-                  <label for="budget" class="field-label">Estimated Budget</label>
-                  <input type="text" id="budget" name="budget" class="field-input" placeholder="e.g. ₹75,000 – ₹1,50,000" maxlength="100">
-                  <span class="field-error" data-error-for="budget"></span>
-                </div>
-
-                <div class="field-group field-full">
-                  <div style="display: flex; justify-content: space-between;">
-                    <label for="notes" class="field-label">Notes</label>
-                    <span class="char-counter js-notes-counter">0 / 800</span>
-                  </div>
-                  <textarea id="notes" name="notes" class="field-textarea" placeholder="Theme inspiration, rituals, timing notes…" maxlength="800"></textarea>
-                  <span class="field-error" data-error-for="notes"></span>
-                </div>
-
-                <div class="field-group field-full">
-                  <label for="theme_photo" class="field-label">Theme Reference Photo (optional · max 4 MB)</label>
-                  <div class="file-upload-box">
-                    <input type="file" id="theme_photo" name="theme_photo" accept=".jpg,.jpeg,.png,.webp,.gif">
-                    <span class="file-upload-name js-photo-name">No file selected</span>
-                  </div>
-                  <span class="field-error" data-error-for="theme_photo"></span>
-                </div>
-              </div>
-
-              <div class="form-alert form-alert-error js-form-alert" role="alert" hidden></div>
-
-              <div style="margin-top: 1.5rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;">
-                <p style="margin: 0; font-size: 0.78rem; color: var(--ink-muted);">
-                  Agree to <a href="/terms" style="text-decoration: underline;">Terms</a> &amp; <a href="/cancellation" style="text-decoration: underline;">Cancellation Policy</a>.
-                </p>
-                <button type="submit" class="btn-island js-submit-btn">
-                  <span>Request Availability</span>
-                  <span class="btn-icon-wrap" aria-hidden="true">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
-                  </span>
-                </button>
-              </div>
-            </form>
-
-            <div class="booking-success-card js-booking-success" hidden aria-live="polite">
-              <div class="success-icon-ring" aria-hidden="true">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 6L9 17l-5-5"/></svg>
-              </div>
-              <h3 class="font-display" style="font-size: 2rem; margin: 0;">Inquiry Received</h3>
-              <p class="js-success-msg" style="margin: 0; color: var(--ink-muted); max-width: 44ch;"></p>
-              <span class="ref-code-pill js-ref-code"></span>
-              <p class="js-success-summary" style="margin: 0.25rem 0 0; font-size: 0.88rem;"></p>
-              <div style="display:flex;flex-wrap:wrap;gap:0.65rem;justify-content:center;margin-top:0.5rem;">
-                <a href="#" target="_blank" rel="noopener noreferrer" class="btn-island btn-whatsapp-solid js-wa-order-link" hidden>
-                  <span>Send Order on WhatsApp</span>
-                </a>
-                <button type="button" class="btn-outline-pill js-new-booking-btn">Submit Another Inquiry</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 6. TERMS & CANCELLATION -->
-    <section class="inline-policies-band section-pad">
-      <div class="container">
-        <div class="policy-split-grid">
-          <article id="terms" class="bezel reveal">
-            <div class="bezel-inner policy-inline-card">
-              <h2 class="font-display" style="font-size: 1.95rem; margin: 0;">Terms &amp; Conditions</h2>
-              <p class="policy-inline-text">{{ settings.terms_content }}</p>
-              <a href="/terms" class="btn-text-link" style="justify-self: start;">Open full page</a>
-            </div>
-          </article>
-          <article id="cancellation" class="bezel reveal">
-            <div class="bezel-inner policy-inline-card">
-              <h2 class="font-display" style="font-size: 1.95rem; margin: 0;">Cancellation / Refund Policy</h2>
-              <p class="policy-inline-text">{{ settings.cancellation_content }}</p>
-              <a href="/cancellation" class="btn-text-link" style="justify-self: start;">Open full page</a>
-            </div>
-          </article>
+        <div class="faq-list reveal">
+          <details class="faq-item">
+            <summary class="faq-question">How do I confirm my event date?</summary>
+            <p class="faq-answer">Tap any Reserve Date or Book Now button, share your mobile number, event type, date, and venue. Our team will contact you to check availability and confirm your booking.</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-question">Are starting prices final or customized?</summary>
+            <p class="faq-answer">Displayed starting prices are guide estimates. Your final quotation is customized based on venue size, decor scope, floral selection, and any additional setup requirements.</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-question">Can I share my own theme photo or budget?</summary>
+            <p class="faq-answer">Yes. You can upload a theme reference photo directly in the booking form and mention your estimated budget so we can suggest options that fit best.</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-question">Do you handle events outside the main city?</summary>
+            <p class="faq-answer">Yes, outstation bookings can be arranged based on date availability and travel logistics. Mention your city and venue when sending your inquiry.</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-question">How do payments and receipts work?</summary>
+            <p class="faq-answer">Once confirmed, we share an itemized quotation, record every advance or balance payment, and provide clean PDF payment receipts for your records.</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-question">What if I need to reschedule or cancel?</summary>
+            <p class="faq-answer">Rescheduling and cancellation options depend on how far in advance you inform us. Please contact our team directly on WhatsApp to discuss any date change.</p>
+          </details>
         </div>
       </div>
     </section>
@@ -571,8 +410,6 @@
             <li><a href="#gallery">Visual Gallery</a></li>
             <li><a href="#reviews">Reviews</a></li>
             <li><a href="/about">About Us</a></li>
-            <li><a href="/terms">Terms &amp; Conditions</a></li>
-            <li><a href="/cancellation">Cancellation Policy</a></li>
           </ul>
         </div>
 
@@ -602,8 +439,6 @@
         <span>&copy; 2026 {{ settings.brand_name }}. All rights reserved.</span>
         <div class="footer-legal-links">
           <a href="/about">About Us</a>
-          <a href="/terms">Terms</a>
-          <a href="/cancellation">Cancellation</a>
         </div>
       </div>
     </div>
@@ -676,7 +511,127 @@
         <h2 class="font-display" id="bookingPopupTitle" style="margin:0;font-size:1.85rem;">Book Your Event</h2>
         <button type="button" class="ui-modal-close" data-close-modal="bookingPopupModal" aria-label="Close">&times;</button>
       </div>
-      <div id="popupBookingMount"></div>
+      <div id="popupBookingMount" class="compact-popup-form">
+        <form class="js-booking-form" id="bookingForm" novalidate enctype="multipart/form-data">
+          <div class="honeypot-wrap" aria-hidden="true">
+            <label for="website">Website</label>
+            <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+          </div>
+
+          <div class="form-grid">
+            <div class="field-group field-full">
+              <label for="client_name" class="field-label">Full Name *</label>
+              <input type="text" id="client_name" name="name" class="field-input" placeholder="Riya Sharma" maxlength="120" pattern="[A-Za-z ]+" title="Alphabets and spaces only" required autocomplete="name">
+              <span class="field-error" data-error-for="name"></span>
+            </div>
+
+            <div class="field-group">
+              <label for="client_phone" class="field-label">Mobile Number *</label>
+              <input type="tel" id="client_phone" name="phone" class="field-input" placeholder="9000012345" maxlength="10" minlength="10" pattern="[0-9]{10}" inputmode="numeric" title="Enter exactly 10 digits" required autocomplete="tel">
+              <span class="field-error" data-error-for="phone"></span>
+            </div>
+
+            <div class="field-group">
+              <label for="client_email" class="field-label">Email (optional)</label>
+              <input type="email" id="client_email" name="email" class="field-input" placeholder="name@domain.com" maxlength="160" autocomplete="email">
+              <span class="field-error" data-error-for="email"></span>
+            </div>
+
+            <div class="field-group">
+              <label for="city" class="field-label">City</label>
+              <input type="text" id="city" name="city" class="field-input" placeholder="Ahmedabad" maxlength="100" pattern="[A-Za-z ]*" title="Alphabets and spaces only">
+              <span class="field-error" data-error-for="city"></span>
+            </div>
+
+            <div class="field-group">
+              <label for="event_type" class="field-label">Event Type *</label>
+              <select id="event_type" name="event_type" class="field-select" required>
+                <option value="">Select event</option>
+                {% for evt in events %}
+                <option value="{{ evt.title }}">{{ evt.title }}</option>
+                {% endfor %}
+              </select>
+              <span class="field-error" data-error-for="event_type"></span>
+            </div>
+
+            <div class="field-group">
+              <label for="event_date" class="field-label">Event Date *</label>
+              <input type="date" id="event_date" name="event_date" class="field-input" required>
+              <span class="field-error" data-error-for="event_date"></span>
+            </div>
+
+            <div class="field-group">
+              <label for="extra_dates" class="field-label">Extra Date (optional)</label>
+              <input type="date" id="extra_dates" name="extra_dates" class="field-input">
+              <span class="field-error" data-error-for="extra_dates"></span>
+            </div>
+
+            <div class="field-group">
+              <label for="venue" class="field-label">Venue *</label>
+              <input type="text" id="venue" name="venue" class="field-input" placeholder="Hall or Lawn" maxlength="200" required>
+              <span class="field-error" data-error-for="venue"></span>
+            </div>
+
+            <div class="field-group">
+              <label for="budget" class="field-label">Estimated Budget</label>
+              <select id="budget" name="budget" class="field-select">
+                <option value="">Select range</option>
+                <option value="0 - 25,000">0 - 25,000</option>
+                <option value="26,000 - 50,000">26,000 - 50,000</option>
+                <option value="51,000 - 1,00,000">51,000 - 1,00,000</option>
+                <option value="1,00,001 - 2,00,000">1,00,001 - 2,00,000</option>
+                <option value="Above 2,00,000">Above 2,00,000</option>
+              </select>
+              <span class="field-error" data-error-for="budget"></span>
+            </div>
+
+            <div class="field-group field-full">
+              <div style="display: flex; justify-content: space-between;">
+                <label for="notes" class="field-label">Notes</label>
+                <span class="char-counter js-notes-counter">0 / 800</span>
+              </div>
+              <textarea id="notes" name="notes" class="field-textarea" placeholder="Theme inspiration, timing notes" maxlength="800"></textarea>
+              <span class="field-error" data-error-for="notes"></span>
+            </div>
+
+            <div class="field-group field-full">
+              <label for="theme_photo" class="field-label">Reference Photo (optional · max 4 MB)</label>
+              <div class="file-upload-box">
+                <input type="file" id="theme_photo" name="theme_photo" accept=".jpg,.jpeg,.png,.webp,.gif">
+                <span class="file-upload-name js-photo-name">No file selected</span>
+              </div>
+              <span class="field-error" data-error-for="theme_photo"></span>
+            </div>
+          </div>
+
+          <div class="form-alert form-alert-error js-form-alert" role="alert" hidden></div>
+
+          <div style="margin-top: 0.75rem; display: flex; justify-content: flex-end;">
+            <button type="submit" class="btn-island js-submit-btn">
+              <span>Request Availability</span>
+              <span class="btn-icon-wrap" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+              </span>
+            </button>
+          </div>
+        </form>
+
+        <div class="booking-success-card js-booking-success" hidden aria-live="polite">
+          <div class="success-icon-ring" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 6L9 17l-5-5"/></svg>
+          </div>
+          <h3 class="font-display" style="font-size: 1.7rem; margin: 0;">Inquiry Received</h3>
+          <p class="js-success-msg" style="margin: 0; color: var(--ink-muted); max-width: 40ch;"></p>
+          <span class="ref-code-pill js-ref-code"></span>
+          <p class="js-success-summary" style="margin: 0.2rem 0 0; font-size: 0.85rem;"></p>
+          <div style="display:flex;flex-wrap:wrap;gap:0.6rem;justify-content:center;margin-top:0.4rem;">
+            <a href="#" target="_blank" rel="noopener noreferrer" class="btn-island btn-whatsapp-solid js-wa-order-link" hidden>
+              <span>Send Order on WhatsApp</span>
+            </a>
+            <button type="button" class="btn-outline-pill js-new-booking-btn">Submit Another Inquiry</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -702,6 +657,6 @@
   <script type="application/json" id="galleryData">{{ gallery | tojson }}</script>
   <script type="application/json" id="eventsData">{{ events | tojson }}</script>
   <script type="application/json" id="siteMeta">{{ {"brand_name": settings.brand_name, "currency_symbol": settings.currency_symbol, "whatsapp_url": settings.contact_whatsapp, "instagram_url": settings.contact_instagram} | tojson }}</script>
-  <script src="/static/js/client.js?v=u10" defer></script>
+  <script src="/static/js/client.js?v=u22" defer></script>
 </body>
 </html>

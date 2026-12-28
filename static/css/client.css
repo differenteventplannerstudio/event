@@ -1524,3 +1524,346 @@ main, .site-footer {
   }
 }
 
+/* ==========================================================================
+   Original Trust Strip & FAQ Accordion (matches existing theme tokens)
+   ========================================================================== */
+.trust-header,
+.faq-header {
+  text-align: center;
+  max-width: 62ch;
+  margin: 0 auto 2rem;
+}
+
+.trust-header .section-lead,
+.faq-header .section-lead {
+  margin-inline: auto;
+}
+
+.trust-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.1rem;
+}
+
+.trust-card {
+  padding: 1.35rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  height: 100%;
+}
+
+.trust-index {
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+
+.trust-title {
+  font-family: var(--font-display);
+  font-size: 1.28rem;
+  font-weight: 600;
+  margin: 0;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.trust-copy {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--ink-muted);
+  line-height: 1.55;
+}
+
+.faq-wrap {
+  max-width: 820px;
+}
+
+.faq-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.faq-item {
+  background: var(--bg-card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-inner);
+  padding: 0.1rem 1.25rem;
+  box-shadow: var(--shadow-soft);
+  transition: border-color 0.25s var(--ease);
+}
+
+.faq-item[open] {
+  border-color: var(--accent);
+}
+
+.faq-question {
+  list-style: none;
+  cursor: pointer;
+  padding: 1.05rem 0;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.faq-question::-webkit-details-marker {
+  display: none;
+}
+
+.faq-question::after {
+  content: "+";
+  font-size: 1.2rem;
+  font-weight: 500;
+  color: var(--accent);
+  flex-shrink: 0;
+  transition: transform 0.25s var(--ease);
+}
+
+.faq-item[open] .faq-question::after {
+  transform: rotate(45deg);
+}
+
+.faq-answer {
+  margin: 0 0 1.1rem;
+  padding-top: 0.2rem;
+  font-size: 0.9rem;
+  color: var(--ink-body);
+  line-height: 1.62;
+  border-top: 1px solid var(--hairline);
+}
+
+@media (max-width: 960px) {
+  .trust-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .trust-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .faq-item {
+    padding-inline: 1rem;
+  }
+}
+
+/* ==========================================================================
+   Compact Sizing Overrides: Reviews Section & Booking Form
+   ========================================================================== */
+.reviews-section.section-pad {
+  padding-block: clamp(2.25rem, 4vw, 3.25rem);
+}
+
+.reviews-layout {
+  gap: clamp(1.25rem, 2.5vw, 2.25rem);
+}
+
+.reviews-section .section-heading {
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
+}
+
+.reviews-submit-box {
+  margin-top: 1.2rem !important;
+}
+
+.reviews-submit-box .bezel-dark-inner {
+  padding: 1.05rem 1.15rem !important;
+}
+
+.reviews-submit-box h3 {
+  font-size: 1.22rem !important;
+}
+
+.reviews-cards-stack {
+  gap: 0.8rem;
+}
+
+.review-card-inner {
+  padding: 1rem 1.15rem;
+}
+
+.review-quote {
+  font-size: 1.02rem;
+  line-height: 1.42;
+  margin: 0.45rem 0 0.7rem;
+}
+
+.review-author-row {
+  padding-top: 0.6rem;
+}
+
+.review-submit-form {
+  gap: 0.5rem;
+}
+
+.booking-section.section-pad {
+  padding-block: clamp(2.25rem, 4vw, 3.25rem);
+}
+
+.booking-grid {
+  gap: clamp(1.25rem, 2.5vw, 2.5rem);
+}
+
+.booking-form-card {
+  max-width: 580px;
+  width: 100%;
+}
+
+.booking-form-inner {
+  padding: clamp(1rem, 2vw, 1.45rem);
+}
+
+.booking-form-inner .form-grid {
+  gap: 0.65rem 0.75rem;
+}
+
+.booking-form-inner .field-group {
+  gap: 0.22rem;
+}
+
+.booking-form-inner .field-label {
+  font-size: 0.68rem;
+}
+
+.field-input,
+.field-select,
+.field-textarea {
+  min-height: 40px;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.7rem;
+  font-size: 0.88rem;
+}
+
+.field-textarea {
+  min-height: 76px;
+}
+
+.field-error {
+  font-size: 0.72rem;
+  min-height: 0.75em;
+}
+
+.file-upload-box {
+  padding: 0.45rem 0.7rem;
+  font-size: 0.82rem;
+}
+
+.reviews-submit-box .field-textarea {
+  min-height: 68px !important;
+}
+
+/* ==========================================================================
+   Consistent Single-Color Theme & Compact Review Link Band + Popup Form
+   ========================================================================== */
+/* Ensure consistent warm monochrome theme across footer & all bands */
+.site-footer,
+.reviews-section,
+.trust-band,
+.faq-band,
+.review-link-band {
+  background: var(--bg-page);
+  color: var(--ink);
+}
+
+.site-footer {
+  border-top: 1px solid var(--hairline);
+}
+
+.site-footer .footer-heading,
+.site-footer .footer-brand-title,
+.site-footer .footer-links-list a,
+.site-footer .footer-bottom,
+.site-footer .footer-legal-links a,
+.site-footer .footer-brand-desc {
+  color: var(--ink);
+}
+
+.site-footer .footer-brand-desc,
+.site-footer .footer-bottom,
+.site-footer .footer-links-list a {
+  color: var(--ink-muted);
+}
+
+.site-footer .footer-links-list a:hover {
+  color: var(--accent);
+}
+
+.site-footer .social-icon-btn {
+  background: var(--bg-card);
+  color: var(--ink);
+  border: 1px solid var(--hairline-strong);
+}
+
+.site-footer .social-icon-btn:hover {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.review-link-band {
+  padding-block: 1.75rem;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.review-link-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+}
+
+.review-link-label {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  color: var(--ink);
+}
+
+/* Compact popup booking form sizing */
+#bookingPopupModal .ui-modal-card {
+  max-width: 540px;
+  width: min(540px, calc(100vw - 1.25rem));
+  padding: 1.15rem 1.2rem;
+}
+
+.compact-popup-form .form-grid {
+  gap: 0.55rem 0.65rem;
+}
+
+.compact-popup-form .field-group {
+  gap: 0.18rem;
+}
+
+.compact-popup-form .field-label {
+  font-size: 0.66rem;
+}
+
+.compact-popup-form .field-input,
+.compact-popup-form .field-select {
+  min-height: 36px;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.85rem;
+}
+
+.compact-popup-form .field-textarea {
+  min-height: 62px;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.85rem;
+}
+
+.compact-popup-form .field-error {
+  font-size: 0.69rem;
+  min-height: 0;
+}
+
+.compact-popup-form .field-error:empty {
+  display: none;
+}
+
