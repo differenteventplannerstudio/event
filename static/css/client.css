@@ -1881,3 +1881,104 @@ main, .site-footer {
   }
 }
 
+/* ==========================================================================
+   Policy Pages (/terms & /cancellation) — Sized Logo & Clean Format
+   ========================================================================== */
+.policy-page-section {
+  padding-block: clamp(2rem, 4vw, 3.25rem);
+}
+
+.policy-container {
+  max-width: 860px;
+}
+
+.policy-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1.25rem;
+  margin-bottom: 1.75rem;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.policy-brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.brand-logo-wide {
+  display: block;
+  height: 46px;
+  max-height: 46px;
+  width: auto;
+  max-width: 190px;
+  object-fit: contain;
+}
+
+.policy-brand-name {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.policy-back-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.5rem 1.05rem;
+  font-size: 0.84rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.policy-title-block {
+  margin-bottom: 1.5rem;
+}
+
+.policy-eyebrow {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 0.45rem;
+}
+
+.policy-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.policy-card-inner {
+  padding: clamp(1.35rem, 3vw, 2.25rem);
+  display: grid;
+  gap: 0.9rem;
+}
+
+.policy-paragraph {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.7;
+  color: var(--ink-body);
+  white-space: pre-line;
+}
+
+@media (min-width: 769px) {
+  .policy-container {
+    padding-left: 3.5rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .brand-logo-wide {
+    height: 36px;
+    max-height: 36px;
+    max-width: 140px;
+  }
+}
+
