@@ -1835,5 +1835,33 @@
     }
   });
 
+  // Disable copy / cut / text selection / right-click across admin panel
+  // (keeps form inputs and textareas usable for typing)
+  const isEditableTarget = (target) => {
+    if (!target || !target.closest) return false;
+    return Boolean(target.closest("input, textarea, [contenteditable='true']"));
+  };
+  document.addEventListener("copy", (e) => {
+    if (!isEditableTarget(e.target)) e.preventDefault();
+  });
+  document.addEventListener("cut", (e) => {
+    if (!isEditableTarget(e.target)) e.preventDefault();
+  });
+  document.addEventListener("contextmenu", (e) => {
+    if (!isEditableTarget(e.target)) e.preventDefault();
+  });
+  document.addEventListener("selectstart", (e) => {
+    if (!isEditableTarget(e.target)) e.preventDefault();
+  });
+  document.addEventListener("dragstart", (e) => {
+    if (!isEditableTarget(e.target)) e.preventDefault();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (isEditableTarget(e.target)) return;
+    if ((e.ctrlKey || e.metaKey) && ["c", "x", "a", "s", "u"].includes((e.key || "").toLowerCase())) {
+      e.preventDefault();
+    }
+  });
+
   boot();
 })();
