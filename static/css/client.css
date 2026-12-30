@@ -1231,10 +1231,10 @@ main, .site-footer {
    Responsive — Tablet & Mobile (Zero horizontal overflow, touch-friendly)
    ========================================================================== */
 @media (max-width: 1024px) {
-  .section-pad, .site-footer { padding-left: 4.5rem; }
+  .section-pad, .site-footer { padding-left: 0; }
   .hero-cinema {
     margin-left: 0;
-    padding-left: 4.5rem;
+    padding-left: 0;
   }
   .container { width: calc(100% - 2rem); }
   .right-rail-nav { left: calc(0.65rem + env(safe-area-inset-left, 0px)); }
@@ -1869,15 +1869,15 @@ main, .site-footer {
   display: none;
 }
 
-/* Keep hero content & footer clear of the fixed left rail and floating button */
+/* Center hero content & footer cleanly when left rail auto-hides */
 @media (min-width: 769px) {
   .hero-cinema .hero-masthead,
   .hero-cinema .hero-cinema-body,
   .hero-cinema .hero-cinema-footer {
-    padding-left: 4.75rem;
+    padding-left: 0;
   }
   .site-footer .footer-bottom {
-    padding-right: 4.5rem;
+    padding-right: 0;
   }
 }
 
@@ -1970,7 +1970,7 @@ main, .site-footer {
 
 @media (min-width: 769px) {
   .policy-container {
-    padding-left: 3.5rem;
+    padding-left: 0;
   }
 }
 
