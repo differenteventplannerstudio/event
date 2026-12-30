@@ -3,10 +3,13 @@ import json
 import math
 import re
 import secrets
+import urllib.request
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
+from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 from flask import (
     Flask,
@@ -1594,6 +1597,39 @@ def api_admin_edit_booking(session_row, booking_id: int):
     return jsonify({"ok": True, "booking": enriched})
 
 
+def _load_logo_bytes(logo_url: str) -> bytes | None:
+    """Safely loads configured studio logo bytes from local storage, static assets, or Vercel Blob."""
+    url = (logo_url or "").strip()
+    if not url:
+        return None
+    max_bytes = config.MAX_LOGO_BYTES
+    try:
+        if url.startswith("/media/"):
+            filename = url[len("/media/") :].split("?", 1)[0]
+            path = resolve_local_media_path(filename)
+            if path and path.stat().st_size <= max_bytes:
+                return path.read_bytes()
+            return None
+        if url.startswith("/static/images/"):
+            rel = url[len("/static/images/") :].split("?", 1)[0]
+            base = (Path(__file__).resolve().parent / "static" / "images").resolve()
+            target = (base / rel).resolve()
+            if target.parent == base and target.is_file() and target.stat().st_size <= max_bytes:
+                return target.read_bytes()
+            return None
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme == "https" and host.endswith(".blob.vercel-storage.com"):
+            req = urllib.request.Request(url, headers={"User-Agent": "DifferentEventPlanner/1.0"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = resp.read(max_bytes + 1)
+                if len(data) <= max_bytes:
+                    return data
+    except Exception:
+        return None
+    return None
+
+
 @app.route("/api/admin/bookings/<int:booking_id>/quotation.pdf", methods=["GET"])
 @require_admin(require_csrf=False)
 def api_admin_booking_quotation_pdf(session_row, booking_id: int):
@@ -1609,6 +1645,7 @@ def api_admin_booking_quotation_pdf(session_row, booking_id: int):
         currency=settings.get("currency_symbol", "₹"),
         booking=booking,
         contact_email=settings.get("contact_email", ""),
+        logo_bytes=_load_logo_bytes(settings.get("logo_url", "")),
     )
     filename = _safe_download_filename(f"quotation-{booking['reference_code']}.pdf", "quotation.pdf")
     return Response(
@@ -1700,6 +1737,7 @@ def api_admin_booking_receipt_pdf(session_row, booking_id: int):
         currency=settings.get("currency_symbol", "₹"),
         booking=booking,
         contact_email=settings.get("contact_email", ""),
+        logo_bytes=_load_logo_bytes(settings.get("logo_url", "")),
     )
     filename = _safe_download_filename(f"payment-receipt-{booking['reference_code']}.pdf", "payment-receipt.pdf")
     return Response(
